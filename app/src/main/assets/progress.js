@@ -7,6 +7,25 @@
  const area=root||document;
  const locked=pocket&&/ログインして読む|ポイントで読む|購入して読む|この話を購入/.test((root||document.querySelector('.p-episode__header')||document.body)?.innerText||'');
  if(locked)return result;
+ // Pocket renders the exit screen and recommendations before the user gets there.
+ // Test placement within the clipped viewer rather than presence in the DOM.
+ if(pocket&&root){
+  const frames=root.querySelectorAll('.c-viewer__pages-wrap .c-viewer__comic');
+  const exit=root.querySelector('.c-viewer__last');
+  const wrap=root.querySelector('.c-viewer__pages-wrap');
+  const inView=el=>{
+   if(!wrap||!el||!visible(el)||el.closest('[aria-hidden="true"]'))return false;
+   const r=el.getBoundingClientRect(),b=wrap.getBoundingClientRect();
+   const w=Math.min(innerWidth,b.right,r.right)-Math.max(0,b.left,r.left);
+   const h=Math.min(innerHeight,b.bottom,r.bottom)-Math.max(0,b.top,r.top);
+   return w>=.65*Math.min(r.width,innerWidth)&&h>=.6*Math.min(r.height,innerHeight)&&
+    getComputedStyle(el).visibility!=='hidden'&&Number(getComputedStyle(el).opacity)>0;
+  };
+  if(frames.length>1&&exit){
+   const atEnd=inView(exit)||inView(frames[frames.length-1])&&!inView(frames[0]);
+   return {...result,done:atEnd};
+  }
+ }
  // Page-based readers: an explicit last page outranks page/site scrolling.
  for(const el of area.querySelectorAll('[aria-valuenow][aria-valuemax],input[type=range],.swiper-pagination,[class*="pagination" i],[class*="page-count" i],[class*="pageNumber" i],[class*="counter" i]')){
   if(!visible(el)||el.closest('video,audio,nav')||/volume|zoom|音量/i.test(el.getAttribute('aria-label')||''))continue;

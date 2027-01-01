@@ -34,14 +34,26 @@ with webdriver.Chrome(options=options) as driver:
       const counts=new Map();
       for(const e of entries)counts.set(S.episodeKey(e),1+(counts.get(S.episodeKey(e))||0));
       console.log('Repeated numeric keys',Array.from(counts).filter(([k,n])=>k.startsWith('n:')&&n>1));
-      if(work.episodes.length!==links.length||repeated)process.exit(1);
+      if(work.episodes.length!==links.length||S.rows(work).length!==links.length||repeated)process.exit(1);
     """
     subprocess.run(['node','-e',test],input=json.dumps(list(urls.values())),text=True,check=True)
-    print('Reader controls',driver.execute_script(r"""
-      const viewer=document.querySelector('.c-viewer');
-      if(!viewer)return [];
-      const names=[...new Set([...viewer.querySelectorAll('*')].map(x=>x.tagName+' '+x.className))];
-      return {tags:names.slice(0,40),counters:[...viewer.querySelectorAll('*')].filter(e=>/^[0-9]+( *\/ *[0-9]+)?$/.test(e.innerText?.trim())).slice(0,10).map(e=>e.className)};
-    """))
+    progress=Path('app/src/main/assets/progress.js').read_text()
+    def done():
+        return driver.execute_script('return ('+progress+')().done')
+    assert not done(), 'opening a page must not imply completion'
+    # Test the last page of the public, free viewer using the site's page controls.
+    initial=driver.current_url
+    count=driver.execute_script("return document.querySelectorAll('.c-viewer__pages-wrap .c-viewer__comic').length")
+    print('Viewer page elements',count,flush=True)
+    for step in range(min(120,count+6)):
+        if done() or driver.current_url!=initial:break
+        moved=driver.execute_script(r'''
+         const button=document.querySelector('.c-viewer__pager-next');
+         if(!button||button.classList.contains('is-disabled')||button.hasAttribute('href')&&!/^(?:#.*|javascript:void\(0\);?|)$/.test(button.getAttribute('href')))return false;
+         button.click();return true;
+        ''')
+        if not moved:break
+        time.sleep(.45)
+    print('Viewer end detected',done(),'same episode',driver.current_url==initial,flush=True)
     if not expected or len(urls)<expected:
         raise AssertionError('Full public episode list not confirmed')

@@ -66,3 +66,11 @@ assert(ctx.window.autoRead('w',ep(5),'第5話'));
 assert(!ctx.window.autoRead('w',ep(5).replace('00617','00200'),'第5話'));
 assert.equal(ctx.state.history.length,2);
 console.log('PASS saved state, save failure, in-view navigation, duplicate history and other title');
+const lastPageTest=(left,exitLeft)=>{
+ const page=x=>({...shown,getBoundingClientRect:()=>({left:x,top:0,width:400,height:700,bottom:700,right:x+400})});
+ const root={innerText:'',querySelectorAll:()=>[page(left-400),page(left)],querySelector:q=>q.includes('last')?page(exitLeft):page(0)};
+ const document={querySelector:q=>q==='h2'?{innerText:'第1話'}:root};
+ return vm.runInNewContext(source('progress')+'()',{location,innerWidth:400,innerHeight:700,document,getComputedStyle:()=>({opacity:1})}).done;
+};
+assert(!lastPageTest(400,800));assert(!lastPageTest(280,680));assert(lastPageTest(0,400));assert(lastPageTest(-400,0));
+console.log('PASS Pocket first, partial turn, last page and end screen');
