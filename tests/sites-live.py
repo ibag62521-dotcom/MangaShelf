@@ -15,16 +15,20 @@ cases=[
 ]
 def check(d,url):
     d.get(url)
-    time.sleep(5)
-    d.execute_script("document.querySelector('.title__allLink')?.click();window.scrollTo(0,document.body.scrollHeight)")
-    time.sleep(3)
-    print("PROBE",d.execute_script(r"""
+    time.sleep(4)
+    d.execute_script("document.querySelector('.title__allLink')?.click(); document.querySelector('.js-readable-products-pagination')?.scrollIntoView({block:'center'})")
+    time.sleep(4)
+    print("LIST",d.execute_script(r"""
     const all=s=>[...document.querySelectorAll(s)], cls=e=>String(e.className).split(' ').slice(0,2).join(' ');
-    const names=[...new Set(all('body *').filter(e=>/episode|series|list-item|pagination|chapter|more-button|page-count|slider-bar/i.test(e.className)).map(cls))];
-    const rows=all('.episodelist,.episodelist-wrapper,.episode-list,.js-episode-list,[class*=EpisodeThumbnail_episodeThumbnail]');
-    const links=all('a[href]').filter(e=>/episode|title|detail/.test(e.pathname)&&e.host===location.host);
-    return JSON.stringify({path:location.pathname,classes:names.slice(-45),count:links.length, rows:rows.slice(0,2).map(e=>[e.innerText.slice(0,100),[...e.querySelectorAll('*')].slice(0,14).map(a=>[a.tagName,cls(a),a.getAttribute('href')])]),last:links.slice(-4).map(a=>[a.pathname,cls(a),a.innerText.slice(0,30)]),nav:all('.js-page-image,.splide__slide,.swiper-slide').length,body:document.body.innerText.slice(0,315)})
+    const parent=document.querySelector('.js-readable-products-pagination,.title__listItemLink,[class*=ViewerSection_viewer]');
+    const links=all('.series-contents a[href],.episodelist a[href], a[href*=rss]');
+    const labels=all('.js-readable-products-pagination button, .js-readable-products-pagination [role=button],.js-readable-products-pagination select,.splide__arrow');
+    return JSON.stringify({path:location.pathname,rows:all('.title__listItem').length,sample:parent?.innerText.slice(0,160),tail:parent?.innerText.slice(-120),elements:[...(parent?.querySelectorAll('*')||[])].slice(0,17).map(a=>[a.tagName,cls(a),a.getAttribute('href')?.slice(0,80)]),count:links.length, first:links.slice(0,4).map(a=>[a.pathname,cls(a),a.innerText.slice(0,30)]),buttons:labels.slice(-8).map(a=>[cls(a),a.innerText.slice(0,30),a.title,a.ariaLabel]),pages:all('.js-page-area,.splide__slide,.swiper-slide').length})
     """),flush=True)
+    if 'ynjn' in url:
+        d.execute_script("document.querySelector('.title__listItemLink')?.click()")
+        time.sleep(2)
+        print('FIRST',d.current_url,flush=True)
 failed=[]
 with webdriver.Chrome(options=options) as d:
     d.set_page_load_timeout(32)
