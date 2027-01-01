@@ -20,6 +20,19 @@ jobs:
           python3 -m venv /tmp/pocket-check
           /tmp/pocket-check/bin/pip -q install selenium==4.29.0
           /tmp/pocket-check/bin/python tests/pocket-live.py
+  public-readers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check public series and readers in Chrome
+        run: |
+          python3 -m venv /tmp/sites
+          /tmp/sites/bin/pip -q install selenium==4.29.0
+          /tmp/sites/bin/python tests/sites-live.py
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
