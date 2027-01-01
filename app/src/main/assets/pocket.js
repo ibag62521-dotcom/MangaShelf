@@ -25,12 +25,16 @@
  }
  const text=document.body?.innerText||'';
  const expected=Number((text.normalize('NFKC').match(/全\s*([\d,]+)\s*話/)?.[1]||'0').replace(/,/g,''));
- const controls=[...document.querySelectorAll('button,[role=button],a,span,div,p,li')].filter(el=>
+ const controls=[...document.querySelectorAll('.p-episode__more button.p-episode__more-btn,button.p-episode__more-btn')].filter(el=>
    el.childElementCount<3&&/^(もっと見る|もっと読む|さらに表示|続きを表示|全話表示|すべての話を見る)$/.test(el.textContent.trim())&&el.getClientRects().length);
  let expanded=false;
  for(const control of controls){
   const button=control.closest('button,[role=button],a')||control;
   if(button.disabled||button.closest('form')||button.hasAttribute('href')&&!/^#?$/.test(button.getAttribute('href')))continue;
+  if(button.matches?.('button.p-episode__more-btn')){
+   if(!button.dataset.shelfClicked){button.dataset.shelfClicked='1';button.click();expanded=true}
+   continue;
+  }
   let parent=control.parentElement;
   for(let i=0;parent&&i<5&&parent!==document.body;i++,parent=parent.parentElement){
    const list=parent.innerText||'';
