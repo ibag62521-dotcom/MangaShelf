@@ -10,6 +10,7 @@ import android.util.Xml;
 import org.xmlpull.v1.XmlPullParser;
 import org.json.*;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.net.*;
 import java.time.*;
 import java.time.format.DateTimeFormatter;

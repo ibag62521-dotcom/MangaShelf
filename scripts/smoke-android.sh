@@ -27,7 +27,7 @@ adb shell run-as "$PKG" mkdir -p shared_prefs
 adb shell "run-as $PKG sh -c 'cat > shared_prefs/data.xml'" < /tmp/data.xml
 adb install -r -g "$ART/debug/app-debug.apk"
 start upgrade
-adb shell run-as "$PKG" cat shared_prefs/data.xml | grep -q 'Update check'
+adb shell run-as "$PKG" cat shared_prefs/data.xml | grep "Update check"
 adb shell dumpsys package "$PKG" | grep 'versionCode=5'
 echo 'PASS: updated 4 to 5 without removing saved title'
 adb uninstall "$PKG"
