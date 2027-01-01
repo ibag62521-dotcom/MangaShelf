@@ -13,22 +13,45 @@ cases=[
  'https://shonenjumpplus.com/episode/10834108156648240735',
  'https://tonarinoyj.jp/episode/13932016480028985383',
 ]
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.common.action_chains import ActionChains
+assets=Path('app/src/main/assets')
+script=(assets/'catalog.js').read_text()
+progress=(assets/'progress.js').read_text()
 def check(d,url):
-    d.get(url)
-    time.sleep(4)
-    d.execute_script("document.querySelector('.title__allLink')?.click(); document.querySelector('.js-readable-products-pagination')?.scrollIntoView({block:'center'})")
-    time.sleep(4)
-    print("LIST",d.execute_script(r"""
-    const all=s=>[...document.querySelectorAll(s)], cls=e=>String(e.className).split(' ').slice(0,2).join(' ');
-    const parent=document.querySelector('.js-readable-products-pagination,.title__listItemLink,[class*=ViewerSection_viewer]');
-    const links=all('.series-contents a[href],.episodelist a[href], a[href*=rss]');
-    const labels=all('.js-readable-products-pagination button, .js-readable-products-pagination [role=button],.js-readable-products-pagination select,.splide__arrow');
-    return JSON.stringify({path:location.pathname,rows:all('.title__listItem').length,sample:parent?.innerText.slice(0,160),tail:parent?.innerText.slice(-120),elements:[...(parent?.querySelectorAll('*')||[])].slice(0,17).map(a=>[a.tagName,cls(a),a.getAttribute('href')?.slice(0,80)]),count:links.length, first:links.slice(0,4).map(a=>[a.pathname,cls(a),a.innerText.slice(0,30)]),buttons:labels.slice(-8).map(a=>[cls(a),a.innerText.slice(0,30),a.title,a.ariaLabel]),pages:all('.js-page-area,.splide__slide,.swiper-slide').length})
-    """),flush=True)
-    if 'ynjn' in url:
-        d.execute_script("document.querySelector('.title__listItemLink')?.click()")
-        time.sleep(2)
-        print('FIRST',d.current_url,flush=True)
+    y='ynjn.jp' in url
+    d.get(url.replace('/title/','/allEpisodeList/') if y else url)
+    seen={}
+    stable=expected=0
+    for i in range(53):
+        time.sleep(.8)
+        res=d.execute_script('return ('+script+')()')
+        before=len(seen)
+        expected=max(expected,res['expected'])
+        seen.update((e['url'],e) for e in res['links'])
+        stable=stable+1 if len(seen)==before and not res['expanded'] else 0
+        if expected and len(seen)>=expected or stable>=8 and len(seen)>1 or stable>=16:break
+    print('LIST',url,len(seen),expected,'samples', [e['title'][:24] for e in list(seen.values())[:2]],flush=True)
+    if y:d.execute_script("document.querySelector('.title__listItemLink')?.click()")
+    else:d.execute_script('window.scrollTo(0,0)')
+    time.sleep(2)
+    def done():return d.execute_script('return ('+progress+')().done')
+    start=d.current_url
+    assert not done()
+    def pos():
+        return d.execute_script("""return [document.querySelector('.splide__slide.is-active,.swiper-slide-active')?.id,
+        [...document.querySelectorAll('.js-page-area,.splide__slide,.swiper-slide')].map((e,i)=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.left<innerWidth&&r.width>0?i:null}).filter(i=>i!==null).slice(-5),
+        document.querySelectorAll('.js-page-area,.splide__slide,.swiper-slide').length]""")
+    initial=pos()
+    for step in range(100):
+        if done() or d.current_url!=start:break
+        if 'jump' in url or 'tonari' in url:
+            d.execute_script("const b=document.querySelector('.js-slide-forward');if(b&&!b.getAttribute('href')?.startsWith('/'))b.click()")
+        else:ActionChains(d).send_keys(Keys.ARROW_LEFT).perform()
+        time.sleep(.39)
+        if step==4 and initial==pos():break
+    print('END',start,done(),start==d.current_url,initial,pos(),step,flush=True)
+    assert len(seen)>1 and len(seen)>=expected
 failed=[]
 with webdriver.Chrome(options=options) as d:
     d.set_page_load_timeout(32)

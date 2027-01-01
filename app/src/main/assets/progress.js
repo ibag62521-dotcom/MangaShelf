@@ -7,6 +7,42 @@
  const area=root||document;
  const locked=pocket&&/ログインして読む|ポイントで読む|購入して読む|この話を購入/.test((root||document.querySelector('.p-episode__header')||document.body)?.innerText||'');
  if(locked)return result;
+ const host=location.hostname;
+ const inFrame=e=>{
+  if(!e||!visible(e)||e.closest('[aria-hidden="true"]'))return false;
+  const r=e.getBoundingClientRect(),style=getComputedStyle(e);
+  return style.visibility!=='hidden'&&Number(style.opacity)>0&&
+   Math.min(r.right,innerWidth)-Math.max(0,r.left)>=Math.min(innerWidth,r.width)*.65&&
+   Math.min(r.bottom,innerHeight)-Math.max(0,r.top)>=Math.min(innerHeight,r.height)*.55;
+ };
+ if(host==='shonenjumpplus.com'||host==='tonarinoyj.jp'){
+  const viewer=document.querySelector('.js-viewer');
+  const pages=[...(viewer?.querySelectorAll('.js-page-area')||[])];
+  const end=viewer?.querySelector('.js-back-matter-area');
+  const comics=pages.filter(p=>p.querySelector('.js-page-image')&&!p.querySelector('.js-page-ad,.js-link-page'));
+  const last=comics.at(-1);
+  result.title=document.querySelector('.episode-header-title')?.innerText?.trim()||title;
+  // GigaViewer recycles canvas elements. Only the fixed colophon proves completion
+  // unless the final page-area immediately precedes the end matter.
+  result.done=!!end&&pages.length>1&&(inFrame(end)||!!last&&pages.indexOf(last)===pages.indexOf(end)-1&&inFrame(last)&&!inFrame(pages[0]));
+  return result;
+ }
+ if(host==='comic-walker.com'){
+  const slides=[...document.querySelectorAll('[class*="ViewerSection_viewer"] .splide__slide:not(.splide__slide--clone)')];
+  const last=slides.at(-1);
+  result.title=document.title;
+  result.done=slides.length>1&&inFrame(last)&&!inFrame(slides[0])&&
+    (last.classList.contains('is-active')||last.classList.contains('is-visible'));
+  return result;
+ }
+ if(host==='ynjn.jp'){
+  const strip=document.querySelector('.viewer-comic-slider')?.closest('.swiper')||document.querySelector('.swiper:has(.swiper-slide-active)');
+  const slides=[...(strip?.querySelectorAll('.swiper-slide:not(.swiper-slide-duplicate)')||[])];
+  result.title=document.title;
+  result.done=/^\/(?:viewer|title)\//.test(location.pathname)&&slides.length>1&&
+   slides.at(-1).classList.contains('swiper-slide-active')&&inFrame(slides.at(-1));
+  return result;
+ }
  // Pocket renders the exit screen and recommendations before the user gets there.
  // Test placement within the clipped viewer rather than presence in the DOM.
  if(pocket&&root){
