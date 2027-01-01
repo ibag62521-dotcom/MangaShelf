@@ -99,17 +99,10 @@ public class MainActivity extends Activity {
             infoExecutor.execute(()->{
                 String result="error";
                 try{
-                    JSONObject entry=new JSONObject(FeedJob.fetch("https://api.github.com/repos/ibag62521-dotcom/MangaShelf/releases/latest"));
-                    String tag=entry.getString("tag_name");
-                    if(!tag.matches("v[0-9]+[.][0-9]+[.][0-9]+"))throw new IOException("잘못된 버전");
-                    String file="MangaShelf-"+tag.substring(1)+".apk";
-                    JSONArray assets=entry.getJSONArray("assets");
-                    for(int i=0;i<assets.length();i++){
-                        JSONObject asset=assets.getJSONObject(i);
-                        String expected="https://github.com/ibag62521-dotcom/MangaShelf/releases/download/"+tag+"/"+file;
-                        if(expected.equals(asset.optString("browser_download_url")))result=tag.substring(1);
-                    }
-                }catch(IOException e){if("HTTP 404".equals(e.getMessage()))result="empty";}catch(Exception ignored){}
+                    JSONObject entry=new JSONObject(FeedJob.fetch("https://raw.githubusercontent.com/ibag62521-dotcom/MangaShelf/main/dist/version.json"));
+                    String tag=entry.getString("version");
+                    if(tag.matches("[0-9]+[.][0-9]+[.][0-9]+"))result=tag;
+                }catch(Exception ignored){}
                 callback("releaseDone","",result);
             });
         }
