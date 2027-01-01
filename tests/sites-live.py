@@ -16,17 +16,14 @@ cases=[
 def check(d,url):
     d.get(url)
     time.sleep(5)
-    print("CATALOG",d.execute_script(r"""
-    const classes=e=>e.tagName+'.'+e.className;
-    const all=[...document.querySelectorAll('a[href]')].filter(e=>e.host===location.host&&/episode|title|detail|viewer|chapter|series/.test(e.pathname));
-    const samples=new Map();
-    for(const el of all){
-     const k=classes(el);
-     if(!samples.has(k))samples.set(k,[el.pathname,el.innerText.slice(0,16),[el.parentElement,el.parentElement.parentElement,el.parentElement.parentElement.parentElement].map(classes)])
-    }
-    const list=[...document.querySelectorAll('button,li,p,div,span')].filter(e=>e.childElementCount<=2&&e.innerText?.length<26&&/もっと|全話|すべて|全[0-9]+話|話一覧|次の[0-9]+件|最初から|エピソード一覧/.test(e.innerText));
-    const names=[...new Set([...document.querySelectorAll('*')].filter(e=>/page|slide|reader|viewer|episodeList|episode-|pager|counter|comic|swiper/i.test(e.className)).map(classes))];
-    return JSON.stringify({path:location.pathname,title:document.title.slice(0,22),links:all.length,samples:[...samples].slice(0,10),actions:list.slice(0,10).map(e=>[classes(e),e.innerText]),classes:names.slice(0,38),iframes:[...document.querySelectorAll('iframe')].map(e=>e.className).slice(0,5)})
+    d.execute_script("document.querySelector('.title__allLink')?.click();window.scrollTo(0,document.body.scrollHeight)")
+    time.sleep(3)
+    print("PROBE",d.execute_script(r"""
+    const all=s=>[...document.querySelectorAll(s)], cls=e=>String(e.className).split(' ').slice(0,2).join(' ');
+    const names=[...new Set(all('body *').filter(e=>/episode|series|list-item|pagination|chapter|more-button|page-count|slider-bar/i.test(e.className)).map(cls))];
+    const rows=all('.episodelist,.episodelist-wrapper,.episode-list,.js-episode-list,[class*=EpisodeThumbnail_episodeThumbnail]');
+    const links=all('a[href]').filter(e=>/episode|title|detail/.test(e.pathname)&&e.host===location.host);
+    return JSON.stringify({path:location.pathname,classes:names.slice(-45),count:links.length, rows:rows.slice(0,2).map(e=>[e.innerText.slice(0,100),[...e.querySelectorAll('*')].slice(0,14).map(a=>[a.tagName,cls(a),a.getAttribute('href')])]),last:links.slice(-4).map(a=>[a.pathname,cls(a),a.innerText.slice(0,30)]),nav:all('.js-page-image,.splide__slide,.swiper-slide').length,body:document.body.innerText.slice(0,315)})
     """),flush=True)
 failed=[]
 with webdriver.Chrome(options=options) as d:
