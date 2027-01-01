@@ -1,0 +1,39 @@
+(function progress(){
+ const title=(document.querySelector('h2')?.innerText||document.title||'').trim().slice(0,200);
+ const result={url:location.href,title,done:false};
+ const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth};
+ const pocket=location.hostname==='pocket.shonenmagazine.com';
+ const root=document.querySelector('[data-reader], [class*="viewer" i], [id*="viewer" i], [class*="reader" i], [id*="reader" i]');
+ const area=root||document;
+ const locked=pocket&&/ログインして読む|ポイントで読む|購入して読む|この話を購入/.test((root||document.body)?.innerText||'');
+ if(locked)return result;
+ // Page-based readers: an explicit last page outranks page/site scrolling.
+ for(const el of area.querySelectorAll('[aria-valuenow][aria-valuemax],input[type=range],.swiper-pagination,[class*="pagination" i],[class*="page-count" i],[class*="pageNumber" i],[class*="counter" i]')){
+  if(!visible(el)||el.closest('video,audio,nav')||/volume|zoom|音量/i.test(el.getAttribute('aria-label')||''))continue;
+  const text=(el.innerText||'').trim().normalize('NFKC').match(/^(\d+)\s*\/\s*(\d+)$/);
+  const now=Number(text?.[1]||el.getAttribute('aria-valuenow')||el.value);
+  const total=Number(text?.[2]||el.getAttribute('aria-valuemax')||el.max);
+  if(total>1&&now>=0&&now<=total&&(root||text||/page|ページ/.test(el.getAttribute('aria-label')||''))){
+   return {...result,page:now,total,done:now===total};
+  }
+ }
+ const slides=area.querySelectorAll('.swiper-slide:not(.swiper-slide-duplicate),[data-page-number]');
+ if(slides.length>1){
+  const last=slides[slides.length-1];
+  return {...result,done:visible(last)&&(last.classList.contains('swiper-slide-active')||last.getAttribute('aria-current')==='true')};
+ }
+ for(const el of [root,...area.querySelectorAll('[class*="scroll" i],[class*="viewport" i],main,article')]){
+  if(!el||!visible(el)||el.clientHeight<150)continue;
+  const dy=el.scrollHeight-el.clientHeight,dx=el.scrollWidth-el.clientWidth;
+  if(dy>100&&el.scrollTop>0)return {...result,done:el.scrollTop>=dy*.95};
+  if(dx>100&&Math.abs(el.scrollLeft)>0)return {...result,done:Math.abs(el.scrollLeft)>=dx*.95};
+ }
+ const pages=[...area.querySelectorAll('img,canvas')].filter(el=>el.clientWidth>innerWidth*.55&&el.clientHeight>innerHeight*.45);
+ if(pages.length>1){
+  const last=pages[pages.length-1],r=last.getBoundingClientRect();
+  if(visible(last)&&r.bottom<=innerHeight+r.height*.05&&scrollY>0)return {...result,done:true};
+ }
+ const height=document.scrollingElement.scrollHeight-innerHeight;
+ result.done=!pocket&&height>100&&scrollY>=height*.95;
+ return result;
+})

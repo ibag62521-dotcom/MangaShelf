@@ -18,6 +18,10 @@ final class SiteScanner {
         if(!sameOrigin(base,candidate))return false;
         URI b=new URI(base),c=new URI(candidate);
         String bp=Objects.toString(b.getPath(),""),cp=Objects.toString(c.getPath(),"");
+        if("pocket.shonenmagazine.com".equalsIgnoreCase(b.getHost())){
+            Matcher title=Pattern.compile("^/title/([0-9]+)(?:/episode/[0-9]+)?/?$").matcher(bp);
+            if(title.matches())return cp.matches("/title/"+title.group(1)+"/episode/[0-9]+/?");
+        }
         if(bp.equals(cp)&&Objects.equals(b.getQuery(),c.getQuery()))return false;
         if(custom)return true;
         String host=b.getHost().toLowerCase(Locale.ROOT),lower=cp.toLowerCase(Locale.ROOT);
@@ -30,6 +34,7 @@ final class SiteScanner {
         Document d=Jsoup.parse(html,base);
         Element title=d.selectFirst("meta[property=og:title][content],meta[name=twitter:title][content]");
         String name=title==null?"":title.attr("content").trim();
+        if(base.startsWith("https://pocket.shonenmagazine.com/title/")&&d.selectFirst("h1")!=null)name=d.selectFirst("h1").text();
         if(name.isEmpty())name=d.select("h1").first()==null?d.title():d.select("h1").first().text();
         Element cover=d.selectFirst("meta[property=og:image][content],meta[name=twitter:image][content],link[rel=image_src][href],.cover img[src],img.cover[src]");
         String image=cover==null?"":cover.absUrl(cover.tagName().equals("meta")?"content":cover.tagName().equals("link")?"href":"src");
@@ -46,7 +51,7 @@ final class SiteScanner {
             String text=element.text().trim();if(text.isEmpty())text=link.attr("aria-label").trim();if(text.isEmpty())text=link.attr("title").trim();if(text.isEmpty()){Element img=link.selectFirst("img[alt]");if(img!=null)text=img.attr("alt").trim();}
             if(text.isEmpty()||text.length()>350||text.matches("(?is).*(?:配信予定|公開予定|予告のみ|공개 예정|업로드 예정).*")||!allowed(base,u,text,!selector.isEmpty()))continue;
             if(!found.containsKey(u)){int n=chapter(text);found.put(u,new JSONObject().put("url",u).put("title",text.substring(0,Math.min(200,text.length()))).put("number",n).put("date",System.currentTimeMillis()).put("read",false));}
-            if(found.size()>=500)break;
+
         }
         return new JSONArray(found.values());
     }

@@ -60,7 +60,7 @@ public class FeedJob extends JobService {
                 if(p.getDepth()==1){valid="rss".equalsIgnoreCase(n)||"feed".equalsIgnoreCase(n)||"RDF".equalsIgnoreCase(n);if(!valid)throw new IOException("RSS/Atom 형식이 아닙니다.");}
                 if("item".equals(n)||"entry".equals(n)){container=n;title="";link="";time="";}
                 else if(container!=null){if("title".equals(n))title=p.nextText();else if("link".equals(n)){String href=p.getAttributeValue(null,"href"),rel=p.getAttributeValue(null,"rel");if(href!=null){if(rel==null||"alternate".equals(rel))link=href;}else link=p.nextText();}else if("pubDate".equals(n)||"published".equals(n)||"updated".equals(n))time=p.nextText();}
-            }else if(event==XmlPullParser.END_TAG&&container!=null&&container.equals(n)){if(!link.trim().isEmpty()){String u=new URL(new URL(base),link.trim()).toString();if(safe(u))entries.put(new JSONObject().put("title",title.isEmpty()?"새 회차":title).put("url",u).put("date",date(time)).put("number",SiteScanner.chapter(title)).put("read",false));}container=null;if(entries.length()>=500)break;}
+            }else if(event==XmlPullParser.END_TAG&&container!=null&&container.equals(n)){if(!link.trim().isEmpty()){String u=new URL(new URL(base),link.trim()).toString();if(safe(u))entries.put(new JSONObject().put("title",title.isEmpty()?"새 회차":title).put("url",u).put("date",date(time)).put("number",SiteScanner.chapter(title)).put("read",false));}container=null;}
         }if(!valid)throw new IOException("RSS/Atom 형식이 아닙니다.");return entries;
     }
     static JSONArray scan(JSONObject w)throws Exception{
@@ -80,16 +80,39 @@ public class FeedJob extends JobService {
         if(sources!=null)for(int i=0;i<Math.min(8,sources.length());i++){String url=sources.optString(i);if(safe(url))targets.add(new JSONObject().put("url",url).put("sourceMode","auto").put("selector",""));}
         for(JSONObject target:targets){try{JSONArray episodes=scan(target);success++;for(int i=0;i<episodes.length();i++){JSONObject e=episodes.getJSONObject(i);combined.put(e.getString("url"),e);}}catch(Exception e){warnings.add(target.optString("url")+" · "+e.getMessage());}}
         if(success==0)throw new IOException(warnings.isEmpty()?"확인 실패":String.join(" / ",warnings));
-        JSONArray episodes=new JSONArray();for(JSONObject e:combined.values()){if(episodes.length()>=500)break;episodes.put(e);}
+        JSONArray episodes=new JSONArray();for(JSONObject e:combined.values()){episodes.put(e);}
         return new JSONObject().put("episodes",episodes).put("warning",warnings.isEmpty()?"":"일부 연재처 확인 실패: "+String.join(" / ",warnings));
     }
-    private static String episodeKey(JSONObject e){int n=e.optInt("number");if(n<=0)return "url:"+e.optString("url");String t=java.text.Normalizer.normalize(e.optString("title"),java.text.Normalizer.Form.NFKC);Matcher part=Pattern.compile("(?:第\\s*\\d+\\s*話|\\d+\\s*(?:화|회)|(?:episode|chapter|ep\\.?)\\s*\\d+)\\s*[-–(（\\[]?\\s*(\\d+|[上中下前後]|상편|중편|하편|전편|후편|[a-c]\\b)",Pattern.CASE_INSENSITIVE).matcher(t);return "n:"+n+(part.find()?":"+part.group(1).toLowerCase(Locale.ROOT):"");}
+    static String urlKey(String url){
+        String base=url.split("#",2)[0];
+        if(base.startsWith("https://pocket.shonenmagazine.com/title/"))return base.split("[?]",2)[0].replaceFirst("/$","");
+        String[] pair=base.split("[?]",2);List<String> args=new ArrayList<>();
+        if(pair.length>1)for(String q:pair[1].split("&"))if(!q.matches("(?i)(?:utm_[^=]*|fbclid|gclid|twclid|igshid)(?:=.*)?"))args.add(q);
+        Collections.sort(args);return pair[0].replaceFirst("/$","")+(args.isEmpty()?"":"?"+String.join("&",args));
+    }
+    static String episodeKey(JSONObject e){
+        int n=e.optInt("number");String t=java.text.Normalizer.normalize(e.optString("title").replaceAll("([①-⑳])","($1)"),java.text.Normalizer.Form.NFKC);
+        if(n<=0)n=SiteScanner.chapter(t);
+        if(n<=0||t.matches("(?is).*(?:番外編|特別編|외전|특별편|bonus|おまけ).*"))return "url:"+urlKey(e.optString("url"));
+        String tail=t.replaceFirst("(?is)^.*?(?:第\\s*\\d+\\s*話|\\d+\\s*(?:화|회|話)|(?:episode|chapter|ep\\.?|#)\\s*\\d+)","");
+        Matcher part=Pattern.compile("(?:[(【\\[「\\s]|^)(前編|後編|前篇|後篇|中編|상편|중편|하편|전편|후편|[前後上中下])(?=[)】\\]」\\s]|$)").matcher(tail);
+        String x="";
+        if(part.find()){
+            x=part.group(1);
+            if(x.startsWith("前")||x.equals("전편"))x="前";else if(x.startsWith("後")||x.equals("후편"))x="後";
+            else if(x.startsWith("中")||x.equals("중편"))x="中";else if(x.equals("상편"))x="上";else if(x.equals("하편"))x="下";
+        }else{
+            part=Pattern.compile("(?i)^\\s*[】\\]]?\\s*(?:[.(\\[–-]\\s*|part\\s*)(\\d+|[a-c]\\b)|^\\s*([a-c]\\b)").matcher(tail);
+            if(part.find())x=(part.group(1)==null?part.group(2):part.group(1)).toLowerCase(Locale.ROOT);
+        }
+        return "n:"+n+(x.isEmpty()?"":":"+x);
+    }
     private void check(){
         android.content.SharedPreferences prefs=getSharedPreferences("data",0);int added=0;
         try{String raw=prefs.getString("shelf","");if(raw.isEmpty())return;JSONObject original=new JSONObject(raw);if(!original.getJSONObject("settings").optBoolean("autoCheck",true))return;JSONArray works=original.getJSONArray("works");
             for(int i=0;i<works.length();i++){if(stopped||MainActivity.foreground)return;JSONObject w=works.getJSONObject(i);String feed=w.optString("feed");if("ended".equals(w.optString("serial"))||"manual".equals(w.optString("sourceMode"))||"finished".equals(w.optString("status"))||"paused".equals(w.optString("status")))continue;JSONArray entries=null;String error="";try{JSONObject result=scanAll(w);entries=result.getJSONArray("episodes");error=result.optString("warning");}catch(Exception e){error="확인 실패: "+e.getMessage();}
                 synchronized(MainActivity.DATA_LOCK){if(stopped||MainActivity.foreground)return;JSONObject current=new JSONObject(prefs.getString("shelf",""));JSONArray list=current.getJSONArray("works");for(int j=0;j<list.length();j++){JSONObject target=list.getJSONObject(j);if(!target.optString("id").equals(w.optString("id"))||!target.optString("feed").equals(feed)||!target.optString("url").equals(w.optString("url"))||!target.optString("sourceMode").equals(w.optString("sourceMode"))||!target.optString("sources").equals(w.optString("sources")))continue;boolean initial=target.optLong("checkedAt")==0;target.put("checkError",error);target.put("checkedAt",System.currentTimeMillis());
-                    if(entries!=null){JSONArray episodes=target.optJSONArray("episodes");if(episodes==null)episodes=new JSONArray();LinkedHashMap<String,JSONObject> all=new LinkedHashMap<>();for(int k=0;k<episodes.length();k++){JSONObject e=episodes.getJSONObject(k);all.put(e.optString("url"),e);}Set<String> known=new HashSet<>(),read=new HashSet<>();for(JSONObject e:all.values()){String key=episodeKey(e);known.add(key);if(e.optBoolean("read"))read.add(key);}int latest=target.optInt("latest"),count=0;for(int k=0;k<entries.length();k++){JSONObject e=entries.getJSONObject(k);String url=e.getString("url");int num=e.optInt("number");latest=Math.max(latest,num);if(!all.containsKey(url)){String key=episodeKey(e);e.put("read",(num>0&&num<=target.optInt("manualRead",target.optInt("read")))||read.contains(key));all.put(url,e);if(!e.optBoolean("read")&&known.add(key)&&num>target.optInt("latest"))count++;else if(num==0&&!e.optBoolean("read")&&target.optLong("checkedAt")>0)count++;}}ArrayList<JSONObject> sorted=new ArrayList<>(all.values());sorted.sort((a,b)->Long.compare(b.optLong("date"),a.optLong("date")));JSONArray merged=new JSONArray();for(int k=0;k<Math.min(sorted.size(),500);k++)merged.put(sorted.get(k));target.put("episodes",merged);target.put("latest",latest);if(count>0){target.put("updated",System.currentTimeMillis());if(!initial&&target.optBoolean("notifications",true))added+=count;}}
+                    if(entries!=null){JSONArray episodes=target.optJSONArray("episodes");if(episodes==null)episodes=new JSONArray();LinkedHashMap<String,JSONObject> all=new LinkedHashMap<>();for(int k=0;k<episodes.length();k++){JSONObject e=episodes.getJSONObject(k);all.put(urlKey(e.optString("url")),e);}Set<String> known=new HashSet<>(),read=new HashSet<>();for(JSONObject e:all.values()){String key=episodeKey(e);known.add(key);if(e.optBoolean("read"))read.add(key);}int latest=target.optInt("latest"),count=0;for(int k=0;k<entries.length();k++){JSONObject e=entries.getJSONObject(k);String url=urlKey(e.getString("url"));int num=e.optInt("number");latest=Math.max(latest,num);if(!all.containsKey(url)){String key=episodeKey(e);e.put("read",(num>0&&num<=target.optInt("manualRead",target.optInt("read")))||read.contains(key));all.put(url,e);if(!e.optBoolean("read")&&known.add(key)&&(num==0||num>=target.optInt("latest")))count++;}}ArrayList<JSONObject> sorted=new ArrayList<>(all.values());sorted.sort((a,b)->Long.compare(b.optLong("date"),a.optLong("date")));JSONArray merged=new JSONArray();for(int k=0;k<sorted.size();k++)merged.put(sorted.get(k));target.put("episodes",merged);target.put("latest",latest);if(count>0){target.put("updated",System.currentTimeMillis());if(!initial&&target.optBoolean("notifications",true))added+=count;}}
                     if(current.toString().getBytes(StandardCharsets.UTF_8).length<=10000000)prefs.edit().putString("shelf",current.toString()).commit();else return;break;
                 }}
             }
