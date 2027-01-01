@@ -11,8 +11,8 @@ final class BackupStore {
     BackupStore(Context ctx){dir=new File(ctx.getFilesDir(),"shelf-backups");}
     private File[] files(){File[] files=dir.listFiles((d,n)->n.matches("backup-[0-9]+\\.json"));if(files==null)return new File[0];Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));return files;}
     synchronized void save(String data,boolean force)throws Exception{
-        if(data==null||data.isEmpty()||data.length()>10_000_000)return;
-        JSONObject state=new JSONObject(data);if(state.optJSONArray("works")==null)return;if(!force&&state.optJSONObject("settings")!=null&&!state.optJSONObject("settings").optBoolean("autoBackup",true))return;
+        if(data==null||data.isEmpty()||data.getBytes(StandardCharsets.UTF_8).length>10_000_000)throw new IOException("백업 크기 오류");
+        JSONObject state=new JSONObject(data);if(state.optJSONArray("works")==null)throw new IOException("잘못된 데이터");if(!force&&state.getJSONArray("works").length()==0)return;if(!force&&state.optJSONObject("settings")!=null&&!state.optJSONObject("settings").optBoolean("autoBackup",true))return;
         File[] previous=files();if(!force&&previous.length>0&&System.currentTimeMillis()-previous[0].lastModified()<24*60*60*1000L)return;
         if(!dir.exists()&&!dir.mkdirs())throw new IOException("백업 폴더 생성 실패");
         File file=new File(dir,"backup-"+System.currentTimeMillis()+".json");AtomicFile atomic=new AtomicFile(file);FileOutputStream stream=null;

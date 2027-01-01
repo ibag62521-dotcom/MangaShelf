@@ -1,23 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
-PKG=com.isola.mangashelf
+PKG=com.isola.mangashelf.stable
+ART=app/build/outputs/apk
 mkdir -p diagnostics
-adb install -r -g app/build/outputs/apk/debug/app-debug.apk
-adb logcat -c
-adb shell am start -W -n "$PKG/.MainActivity"
-# Wait for JS dashboard readiness, not just the owning Activity.
-ready=0
-for i in $(seq 1 20); do
-  adb logcat -d -s MangaShelf:I AndroidRuntime:E > diagnostics/startup-log.txt
-  if grep -q 'Dashboard ready: 홈' diagnostics/startup-log.txt; then ready=1; break; fi
+start(){
+  adb logcat -c
+  adb shell am start -W -n "$PKG/com.isola.mangashelf.MainActivity"
+  for i in $(seq 1 18); do
+    adb logcat -d -s MangaShelf:I AndroidRuntime:E > "diagnostics/$1.log"
+    if grep -q 'Dashboard ready: 홈' "diagnostics/$1.log"; then break; fi
+    sleep 2
+  done
+  cat "diagnostics/$1.log"
   sleep 2
-done
-adb exec-out screencap -p > diagnostics/startup.png || true
-adb shell uiautomator dump /sdcard/mangashelf-smoke.xml || true
-adb pull /sdcard/mangashelf-smoke.xml diagnostics/window.xml || true
-cat diagnostics/startup-log.txt
-adb shell pidof "$PKG" | grep -E '[0-9]+'
-adb shell dumpsys activity activities | grep -E "mResumedActivity.*$PKG|topResumedActivity.*$PKG"
-if grep -q "Process: $PKG" diagnostics/startup-log.txt; then exit 1; fi
-test "$ready" = 1
-echo 'PASS: emulator install, launch, dashboard JavaScript rendering and no fatal crash'
+  adb shell pidof "$PKG"
+  adb exec-out screencap -p > "diagnostics/$1.png"
+  grep -q 'Dashboard ready: 홈' "diagnostics/$1.log"
+  if grep -qE "Process: $PKG|Dashboard JS" "diagnostics/$1.log";then exit 1;fi
+}
+# Install version 4 under the stable ID using the same per-run TEST certificate as the upgrade.
+adb install -g /tmp/previous.apk
+start first
+adb shell am force-stop "$PKG"
+echo '<map><string name="shelf">{"version":2,"settings":{"autoCheck":false},"history":[],"works":[{"id":"fixture","title":"Update check","status":"reading","url":"https://example.org/test","sourceMode":"manual","read":11,"latest":14,"episodes":[]}]}</string></map>' >/tmp/data.xml
+adb shell run-as "$PKG" mkdir -p shared_prefs
+adb shell "run-as $PKG sh -c 'cat > shared_prefs/data.xml'" < /tmp/data.xml
+adb install -r -g "$ART/debug/app-debug.apk"
+start upgrade
+adb shell run-as "$PKG" cat shared_prefs/data.xml | grep -q 'Update check'
+adb shell dumpsys package "$PKG" | grep 'versionCode=5'
+echo 'PASS: updated 4 to 5 without removing saved title'
+adb uninstall "$PKG"
+adb install -g /tmp/release-ci.apk
+start clean
+echo 'PASS: clean install, upgrade, cold start, release rendering'

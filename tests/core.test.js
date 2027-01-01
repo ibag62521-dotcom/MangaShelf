@@ -27,3 +27,13 @@ assert.equal(S.duplicate(state2.works,{id:'new',title:'테스트 만화',url:'ht
 const merged=S.mergeWorks(w2,{...state2.works[1],title:'테스트 만화'});assert.ok(merged.sources.includes('https://example.org/book'));assert.equal(S.sortedWorks(state2.works,'title')[0].id,'same');
 assert.equal(S.normalize({works:[],settings:{interval:0}}).settings.interval,30);
 console.log('PASS: multi-source logical deduplication, split chapters, history, favorites, merge and settings migration');
+const v3=S.restore({version:2,settings:{autoCheck:false},works:[{id:'test',title:'제목',url:'https://example.org/test',episodes:[{number:7,url:'https://example.org/episode/7',title:'7화',read:true}],read:7,manualRead:7,latest:7}]});
+const m=v3.works[0]; S.unmark(m,m.episodes[0]);assert.equal(S.unread(m),1);assert.equal(m.read,6);
+m.weekday='토';m.serial='hiatus';m.coverUrl='https://example.org/cover.jpg';m.resumeUrl=m.episodes[0].url;m.offset=1400;
+const restored=S.restore(JSON.parse(JSON.stringify(v3))).works[0];
+assert.equal(restored.offset,1400);assert.equal(restored.weekday,'토');assert.equal(restored.serial,'hiatus');assert.equal(restored.coverUrl,m.coverUrl);assert.equal(S.nextEpisode(restored).number,7);assert.equal(restored.episodes[0].manualUnread,true);
+S.mark(restored,restored.episodes[0]);assert.equal(restored.offset,0);assert.equal(S.unread(restored),0);
+assert.throws(()=>S.restore({version:2,settings:{},works:[null]}));
+assert.throws(()=>S.restore({version:10,settings:{},works:[]}));
+assert(S.newer('0.10.0','0.4.0'));assert(!S.newer('0.4.0','0.4.0'));assert(!S.newer('0.3.9','0.4.0'));
+console.log('PASS: restore, reading position, undo, serial status and version comparison');

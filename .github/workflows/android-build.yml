@@ -1,38 +1,54 @@
-name: Android debug build
+name: Android build and upgrade test
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore: ['dist/**', 'README.md', '.github/workflows/publish.yml']
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify Android SDK
-        run: |
-          test -d "$ANDROID_HOME"
-          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]; then sdkmanager "platforms;android-35"; fi
-          if [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then sdkmanager "build-tools;35.0.0"; fi
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: node tests/core.test.js
-      - run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: Verify SDK and library logic
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]; then sdkmanager "platforms;android-35"; fi
+          if [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then sdkmanager "build-tools;35.0.0"; fi
+          node --check app/src/main/assets/app.js
+          node tests/core.test.js
+      - name: Build unsigned release and test upgrade pair
+        run: |
+          set -eu
+          cp app/build.gradle /tmp/production.gradle
+          sed -i 's/versionCode 5/versionCode 4/' app/build.gradle
+          gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk /tmp/previous.apk
+          cp /tmp/production.gradle app/build.gradle
+          gradle --no-daemon testDebugUnitTest assembleDebug assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --out /tmp/release-ci.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose /tmp/release-ci.apk
+          sha256sum app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MangaShelf-0.3.1-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Enable KVM for Android emulator
+          name: MangaShelf-0.4.0-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Test install and startup (Android 15)
+      - name: Install and upgrade on Android 15
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -41,11 +57,9 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash scripts/smoke-android.sh
-
-      - name: Upload startup diagnostics
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: startup-diagnostics-0.3.1
+          name: startup-diagnostics-0.4.0
           path: diagnostics/
           if-no-files-found: ignore

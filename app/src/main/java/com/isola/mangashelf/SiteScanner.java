@@ -26,6 +26,16 @@ final class SiteScanner {
         if(host.equals("ynjn.jp")||host.endsWith(".ynjn.jp"))return (lower.contains("/episode")||lower.contains("/chapter")||lower.contains("/viewer"))&&episodeLabel(label);
         return episodeLabel(label)&&(lower.matches(".*(?:/episode[s]?/|/chapter[s]?/|/viewer/|/read/|/comic/|/manga/|/webtoon/|/detail/|/board/|/b/|/gallery/).*")||c.getQuery()!=null);
     }catch(Exception e){return false;}}
+    static String[] metadata(String html, String base) {
+        Document d=Jsoup.parse(html,base);
+        Element title=d.selectFirst("meta[property=og:title][content],meta[name=twitter:title][content]");
+        String name=title==null?"":title.attr("content").trim();
+        if(name.isEmpty())name=d.select("h1").first()==null?d.title():d.select("h1").first().text();
+        Element cover=d.selectFirst("meta[property=og:image][content],meta[name=twitter:image][content],link[rel=image_src][href],.cover img[src],img.cover[src]");
+        String image=cover==null?"":cover.absUrl(cover.tagName().equals("meta")?"content":cover.tagName().equals("link")?"href":"src");
+        if(!image.startsWith("https://"))image="";
+        return new String[]{name.substring(0,Math.min(name.length(),150)),image};
+    }
     static JSONArray parse(String html,String base,String selector)throws Exception{
         Document doc=Jsoup.parse(html,base);
         Elements links=doc.select(selector.isEmpty()?"a[href]":selector);
@@ -34,11 +44,17 @@ final class SiteScanner {
             Element link=element.hasAttr("href")?element:element.selectFirst("a[href]");if(link==null)continue;
             String u=link.absUrl("href").split("#",2)[0];
             String text=element.text().trim();if(text.isEmpty())text=link.attr("aria-label").trim();if(text.isEmpty())text=link.attr("title").trim();if(text.isEmpty()){Element img=link.selectFirst("img[alt]");if(img!=null)text=img.attr("alt").trim();}
-            if(text.isEmpty()||!allowed(base,u,text,!selector.isEmpty()))continue;
+            if(text.isEmpty()||text.length()>350||text.matches("(?is).*(?:配信予定|公開予定|予告のみ|공개 예정|업로드 예정).*")||!allowed(base,u,text,!selector.isEmpty()))continue;
             if(!found.containsKey(u)){int n=chapter(text);found.put(u,new JSONObject().put("url",u).put("title",text.substring(0,Math.min(200,text.length()))).put("number",n).put("date",System.currentTimeMillis()).put("read",false));}
             if(found.size()>=500)break;
         }
         return new JSONArray(found.values());
     }
-    static String feedLink(String html,String base){Document doc=Jsoup.parse(html,base);Element el=doc.selectFirst("link[rel=alternate][type=application/rss+xml][href],link[rel=alternate][type=application/atom+xml][href]");if(el==null)return "";String u=el.absUrl("href");return sameOrigin(base,u)?u:"";}
+    static String feedLink(String html,String base){
+        for(Element e:Jsoup.parse(html,base).select("link[rel=alternate][href]")){
+            String t=e.attr("type"),u=e.absUrl("href");
+            if(("application/rss+xml".equals(t)||"application/atom+xml".equals(t))&&sameOrigin(base,u))return u;
+        }
+        return "";
+    }
 }
