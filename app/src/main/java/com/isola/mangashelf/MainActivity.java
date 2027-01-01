@@ -40,7 +40,9 @@ public class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,insets)->{if(Build.VERSION.SDK_INT>=35){android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(i.left,i.top,i.right,i.bottom);}return insets;});
         dashboard=new WebView(this);dashboard.getSettings().setJavaScriptEnabled(true);dashboard.getSettings().setDomStorageEnabled(true);
         dashboard.getSettings().setAllowFileAccess(false);dashboard.getSettings().setAllowContentAccess(false);
-        dashboard.addJavascriptInterface(new Bridge(),"Native");dashboard.setWebChromeClient(new WebChromeClient());
+        dashboard.addJavascriptInterface(new Bridge(),"Native");dashboard.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onConsoleMessage(ConsoleMessage m){if(m.messageLevel()==ConsoleMessage.MessageLevel.ERROR)android.util.Log.e("MangaShelf","Dashboard JS "+m.message()+" at "+m.lineNumber());return true;}
+        });
         dashboard.setWebViewClient(new WebViewClient(){
             @Override public void onPageFinished(WebView v,String url){super.onPageFinished(v,url);deliverShare();}
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
@@ -60,6 +62,7 @@ public class MainActivity extends Activity {
     private boolean safe(String s){try{Uri u=Uri.parse(s);return "https".equals(u.getScheme())&&u.getUserInfo()==null&&u.getHost()!=null&&!u.getHost().isEmpty();}catch(Exception e){return false;}}
     private String readLimited(InputStream in,int limit)throws IOException{try(InputStream stream=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=stream.read(buf))!=-1){if(out.size()+n>limit)throw new IOException("파일 크기 제한 초과");out.write(buf,0,n);}return out.toString("UTF-8");}}
     class Bridge {
+        @JavascriptInterface public void dashboardReady(String page){android.util.Log.i("MangaShelf","Dashboard ready: "+page);}
         @JavascriptInterface public String load(){return getSharedPreferences("data",0).getString("shelf","");}
         @JavascriptInterface public void save(String s){synchronized(DATA_LOCK){if(s.length()<10_000_000){getSharedPreferences("data",0).edit().putString("shelf",s).apply();try{backups.save(s,false);}catch(Exception e){android.util.Log.w("MangaShelf","Automatic backup failed",e);}}}runOnUiThread(()->{try{FeedJob.schedule(MainActivity.this);}catch(RuntimeException e){android.util.Log.w("MangaShelf","Scheduling failed",e);}});}
         @JavascriptInterface public void scanWorkAsync(String token,String raw){try{scanExecutor.execute(()->{String result;try{result=FeedJob.scanAll(new JSONObject(raw)).toString();}catch(Exception e){JSONObject error=new JSONObject();try{error.put("error",e.getMessage()==null?"확인 실패":e.getMessage());}catch(Exception ignored){}result=error.toString();}final String json=result;runOnUiThread(()->{if(!isDestroyed()&&dashboard!=null)dashboard.evaluateJavascript("window.scanResult("+JSONObject.quote(token)+","+JSONObject.quote(json)+")",null);});});}catch(RejectedExecutionException ignored){}}

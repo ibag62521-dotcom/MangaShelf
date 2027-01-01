@@ -24,7 +24,7 @@ jobs:
       - run: gradle --no-daemon testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: MangaShelf-0.3.0-debug
+          name: MangaShelf-0.3.1-debug
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Enable KVM for Android emulator
@@ -41,3 +41,11 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash scripts/smoke-android.sh
+
+      - name: Upload startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-diagnostics-0.3.1
+          path: diagnostics/
+          if-no-files-found: ignore
