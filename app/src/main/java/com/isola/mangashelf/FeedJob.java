@@ -1,0 +1,62 @@
+package com.isola.mangashelf;
+
+import android.Manifest;
+import android.app.*;
+import android.app.job.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.util.Xml;
+import org.xmlpull.v1.XmlPullParser;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.regex.*;
+
+public class FeedJob extends JobService {
+    private volatile boolean stopped;
+    public static void schedule(Context ctx){
+        JobScheduler js=ctx.getSystemService(JobScheduler.class);
+        if(js.getPendingJob(704)==null)js.schedule(new JobInfo.Builder(704,new ComponentName(ctx,FeedJob.class)).setPeriodic(30*60*1000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build());
+    }
+    @Override public boolean onStartJob(JobParameters params){
+        if(MainActivity.foreground)return false;stopped=false;
+        new Thread(()->{try{check();}finally{if(!stopped)jobFinished(params,false);}},"mangashelf-feeds").start();return true;
+    }
+    @Override public boolean onStopJob(JobParameters params){stopped=true;return true;}
+    private static boolean safe(String s){try{URL u=new URL(s);return "https".equalsIgnoreCase(u.getProtocol())&&u.getUserInfo()==null&&!u.getHost().isEmpty();}catch(Exception e){return false;}}
+    private static String fetch(String s)throws Exception{
+        if(!safe(s))throw new IOException("HTTPS 주소가 필요합니다.");
+        URL u=new URL(s);
+        for(int i=0;i<5;i++){HttpURLConnection c=(HttpURLConnection)u.openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setRequestProperty("Accept","application/rss+xml, application/atom+xml, application/xml, text/xml");int code=c.getResponseCode();if(code>=300&&code<400){String location=c.getHeaderField("Location");if(location==null)throw new IOException("리디렉션 실패");u=new URL(u,location);if(!safe(u.toString()))throw new IOException("HTTPS 리디렉션이 필요합니다.");continue;}if(code!=200)throw new IOException("HTTP "+code);try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>2000000)throw new IOException("피드 크기 제한");out.write(b,0,n);}return out.toString("UTF-8");}}finally{c.disconnect();}}
+        throw new IOException("리디렉션 한도 초과");
+    }
+    private static int chapter(String title){Matcher m=Pattern.compile("(?:第\\s*|chapter\\s*|ep\\.?\\s*)(\\d+)|(?:^|\\s)(\\d+)\\s*(?:話|화|회)",Pattern.CASE_INSENSITIVE).matcher(title);if(!m.find())return 0;try{return Math.min(100000,Integer.parseInt(m.group(1)!=null?m.group(1):m.group(2)));}catch(Exception e){return 0;}}
+    private static long date(String s){try{return Instant.parse(s).toEpochMilli();}catch(Exception e){try{return ZonedDateTime.parse(s,DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli();}catch(Exception e2){return System.currentTimeMillis();}}}
+    private static JSONArray parse(String xml,String base)throws Exception{
+        XmlPullParser p=Xml.newPullParser();p.setInput(new StringReader(xml));JSONArray entries=new JSONArray();String title="",link="",time="";String container=null;boolean valid=false;
+        for(int event=p.getEventType();event!=XmlPullParser.END_DOCUMENT;event=p.next()){
+            String n=p.getName();if(event==XmlPullParser.START_TAG){
+                if(p.getDepth()==1){valid="rss".equalsIgnoreCase(n)||"feed".equalsIgnoreCase(n)||"RDF".equalsIgnoreCase(n);if(!valid)throw new IOException("RSS/Atom 형식이 아닙니다.");}
+                if("item".equals(n)||"entry".equals(n)){container=n;title="";link="";time="";}
+                else if(container!=null){if("title".equals(n))title=p.nextText();else if("link".equals(n)){String href=p.getAttributeValue(null,"href"),rel=p.getAttributeValue(null,"rel");if(href!=null){if(rel==null||"alternate".equals(rel))link=href;}else link=p.nextText();}else if("pubDate".equals(n)||"published".equals(n)||"updated".equals(n))time=p.nextText();}
+            }else if(event==XmlPullParser.END_TAG&&container!=null&&container.equals(n)){if(!link.trim().isEmpty()){String u=new URL(new URL(base),link.trim()).toString();if(safe(u))entries.put(new JSONObject().put("title",title.isEmpty()?"새 회차":title).put("url",u).put("date",date(time)).put("number",chapter(title)).put("read",false));}container=null;if(entries.length()>=500)break;}
+        }if(!valid)throw new IOException("RSS/Atom 형식이 아닙니다.");return entries;
+    }
+    private void check(){
+        android.content.SharedPreferences prefs=getSharedPreferences("data",0);int added=0;
+        try{String raw=prefs.getString("shelf","");if(raw.isEmpty())return;JSONObject original=new JSONObject(raw);JSONArray works=original.getJSONArray("works");
+            for(int i=0;i<works.length();i++){if(stopped||MainActivity.foreground)return;JSONObject w=works.getJSONObject(i);String feed=w.optString("feed");if(feed.isEmpty())continue;JSONArray entries=null;String error="";try{entries=parse(fetch(feed),feed);}catch(Exception e){error="확인 실패: "+e.getMessage();}
+                synchronized(MainActivity.DATA_LOCK){if(stopped||MainActivity.foreground)return;JSONObject current=new JSONObject(prefs.getString("shelf",""));JSONArray list=current.getJSONArray("works");for(int j=0;j<list.length();j++){JSONObject target=list.getJSONObject(j);if(!target.optString("id").equals(w.optString("id"))||!target.optString("feed").equals(feed))continue;target.put("checkError",error);
+                    if(entries!=null){JSONArray episodes=target.optJSONArray("episodes");if(episodes==null)episodes=new JSONArray();LinkedHashMap<String,JSONObject> all=new LinkedHashMap<>();for(int k=0;k<episodes.length();k++){JSONObject e=episodes.getJSONObject(k);all.put(e.optString("url"),e);}int latest=target.optInt("latest"),count=0;for(int k=0;k<entries.length();k++){JSONObject e=entries.getJSONObject(k);String url=e.getString("url");int num=e.optInt("number");latest=Math.max(latest,num);if(!all.containsKey(url)){e.put("read",num>0&&num<=target.optInt("read"));all.put(url,e);count++;}}ArrayList<JSONObject> sorted=new ArrayList<>(all.values());sorted.sort((a,b)->Long.compare(b.optLong("date"),a.optLong("date")));JSONArray merged=new JSONArray();for(int k=0;k<Math.min(sorted.size(),500);k++)merged.put(sorted.get(k));target.put("episodes",merged);target.put("latest",latest);if(count>0){target.put("updated",System.currentTimeMillis());added+=count;}}
+                    prefs.edit().putString("shelf",current.toString()).commit();break;
+                }}
+            }
+            synchronized(MainActivity.DATA_LOCK){if(stopped||MainActivity.foreground)return;JSONObject current=new JSONObject(prefs.getString("shelf",""));JSONObject settings=current.getJSONObject("settings");settings.put("lastCheck",System.currentTimeMillis());prefs.edit().putString("shelf",current.toString()).commit();if(added>0&&settings.optBoolean("notifications",true))notifyUpdates(added);}
+        }catch(Exception ignored){}
+    }
+    private void notifyUpdates(int n){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;NotificationManager manager=getSystemService(NotificationManager.class);manager.createNotificationChannel(new NotificationChannel("updates","새 회차",NotificationManager.IMPORTANCE_DEFAULT));PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);manager.notify(1,new Notification.Builder(this,"updates").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("MangaShelf").setContentText("새로운 회차 "+n+"개를 확인했습니다.").setContentIntent(open).setAutoCancel(true).build());}
+}
