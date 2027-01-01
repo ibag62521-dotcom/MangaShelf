@@ -20,6 +20,7 @@ public class MainActivity extends Activity {
     static final Object DATA_LOCK=new Object();
     private WebView dashboard, reader;
     private FrameLayout root;
+    private LinearLayout readerLayout;
     private Handler handler = new Handler(Looper.getMainLooper());
     private String exportJson, trackingId, trackingUrl, pendingShare;
     private long started;
@@ -57,10 +58,12 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface public String load(){return getSharedPreferences("data",0).getString("shelf","");}
         @JavascriptInterface public void save(String s){synchronized(DATA_LOCK){if(s.length()<10_000_000)getSharedPreferences("data",0).edit().putString("shelf",s).apply();}}
+        @JavascriptInterface public String scanWork(String raw){JSONObject obj=new JSONObject();try{JSONObject work=new JSONObject(raw);obj.put("episodes",FeedJob.scan(work));}catch(Exception e){try{obj.put("error",e.getMessage()==null?"확인 실패":e.getMessage());}catch(Exception ignored){}}return obj.toString();}
         @JavascriptInterface public String fetchFeed(String s){JSONObject result=new JSONObject();HttpURLConnection c=null;try{
             if(!safe(s))throw new IOException("HTTPS 주소가 필요합니다.");URL url=new URL(s);
             for(int n=0;n<5;n++){c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setRequestProperty("Accept","application/rss+xml, application/atom+xml, application/xml, text/xml");int code=c.getResponseCode();if(code>=300&&code<400){String loc=c.getHeaderField("Location");c.disconnect();if(loc==null)throw new IOException("잘못된 리디렉션");url=new URL(url,loc);if(!safe(url.toString()))throw new IOException("HTTPS 리디렉션이 필요합니다.");continue;}if(code!=200)throw new IOException("HTTP "+code);result.put("text",readLimited(c.getInputStream(),2_000_000));return result.toString();}throw new IOException("리디렉션 한도 초과");
         }catch(Exception e){try{result.put("error",e.getMessage()==null?"연결 실패":e.getMessage());}catch(Exception ignored){}return result.toString();}finally{if(c!=null)c.disconnect();}}
+        @JavascriptInterface public void openExternal(String url){if(safe(url))runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception ignored){}});}
         @JavascriptInterface public void openReader(String url,String id,String episode){runOnUiThread(()->showReader(url,id,episode));}
         @JavascriptInterface public void notifyNew(int count){runOnUiThread(()->{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;Notification n=new Notification.Builder(MainActivity.this,"updates").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("MangaShelf").setContentText("새로운 회차 "+count+"개를 확인했습니다.").setAutoCancel(true).build();getSystemService(NotificationManager.class).notify(1,n);});}
         @JavascriptInterface public void exportData(String s){runOnUiThread(()->{exportJson=s;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"MangaShelf-backup.json");startActivityForResult(i,41);});}
@@ -71,10 +74,19 @@ public class MainActivity extends Activity {
         closeReader();trackingId=id;trackingUrl=episode;started=System.currentTimeMillis();marked=false;sawScroll=false;int current=++generation;
         reader=new WebView(this);reader.getSettings().setJavaScriptEnabled(true);reader.getSettings().setDomStorageEnabled(true);reader.getSettings().setAllowFileAccess(false);reader.getSettings().setAllowContentAccess(false);reader.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);reader.setWebChromeClient(new WebChromeClient());
         reader.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !"https".equals(r.getUrl().getScheme());}});
-        root.addView(reader,new FrameLayout.LayoutParams(-1,-1));dashboard.setVisibility(View.GONE);reader.loadUrl(url);
+        readerLayout=new LinearLayout(this);readerLayout.setOrientation(LinearLayout.VERTICAL);readerLayout.setBackgroundColor(Color.rgb(17,19,25));
+        LinearLayout toolbar=new LinearLayout(this);toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        Button back=new Button(this);back.setText("닫기");back.setOnClickListener(v->closeReader());toolbar.addView(back);
+        Button collect=new Button(this);collect.setText("회차 가져오기");collect.setOnClickListener(v->captureLinks());toolbar.addView(collect,new LinearLayout.LayoutParams(0,-2,1));
+        Button read=new Button(this);read.setText("읽음");read.setOnClickListener(v->{String currentUrl=reader.getUrl();if(currentUrl!=null)dashboard.evaluateJavascript("window.manualReadUrl("+JSONObject.quote(trackingId)+","+JSONObject.quote(currentUrl)+")",null);Toast.makeText(this,"읽기 기록 요청",Toast.LENGTH_SHORT).show();});toolbar.addView(read);
+        readerLayout.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));readerLayout.addView(reader,new LinearLayout.LayoutParams(-1,0,1));
+        root.addView(readerLayout,new FrameLayout.LayoutParams(-1,-1));dashboard.setVisibility(View.GONE);reader.loadUrl(url);
         handler.postDelayed(new Runnable(){public void run(){if(reader==null||current!=generation)return;if(!marked&&trackingUrl!=null&&!trackingUrl.isEmpty()&&trackingUrl.equals(reader.getUrl())){reader.evaluateJavascript("(function(){return [window.scrollY,window.innerHeight,document.documentElement.scrollHeight]})()",value->{if(reader==null||current!=generation)return;try{JSONArray a=new JSONArray(value);double y=a.getDouble(0),h=a.getDouble(1),total=a.getDouble(2);if(y>200)sawScroll=true;if(sawScroll&&System.currentTimeMillis()-started>=15000&&y+h>=total-80){marked=true;dashboard.evaluateJavascript("window.autoRead("+JSONObject.quote(trackingId)+","+JSONObject.quote(trackingUrl)+")",null);Toast.makeText(MainActivity.this,"읽음 기록 완료",Toast.LENGTH_SHORT).show();}}catch(Exception ignored){}});}handler.postDelayed(this,1500);}},1500);
     }
-    private void closeReader(){generation++;if(reader!=null){root.removeView(reader);reader.destroy();reader=null;dashboard.setVisibility(View.VISIBLE);}}
+    private void captureLinks(){if(reader==null)return;String current=reader.getUrl();if(!safe(current))return;String work=trackingId;
+        reader.evaluateJavascript("JSON.stringify(Array.from(document.querySelectorAll('a[href]')).slice(0,800).map(a=>({url:a.href,title:(a.innerText||a.getAttribute('aria-label')||a.title||'').trim().slice(0,200)})))",raw->{try{String list=new JSONArray("["+raw+"]").getString(0);dashboard.evaluateJavascript("window.discoverLinks("+JSONObject.quote(work)+","+JSONObject.quote(current)+","+JSONObject.quote(list)+")",null);}catch(Exception e){Toast.makeText(this,"링크 확인 실패",Toast.LENGTH_SHORT).show();}});
+    }
+    private void closeReader(){generation++;if(reader!=null){root.removeView(readerLayout);readerLayout=null;reader.destroy();reader=null;dashboard.setVisibility(View.VISIBLE);}}
     @Override protected void onResume(){super.onResume();synchronized(DATA_LOCK){foreground=true;}if(dashboard!=null)dashboard.evaluateJavascript("if(window.reloadShelf)window.reloadShelf()",null);}
     @Override protected void onPause(){super.onPause();synchronized(DATA_LOCK){foreground=false;}}
     @Override public void onBackPressed(){if(reader!=null){closeReader();return;}super.onBackPressed();}
