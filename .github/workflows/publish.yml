@@ -1,0 +1,132 @@
+name: MangaShelf signed APK (private delivery)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish.yml']
+permissions:
+  contents: read
+jobs:
+  signed-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build and test release
+        run: |
+          set -euo pipefail
+          if [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then sdkmanager "build-tools;35.0.0"; fi
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]; then sdkmanager "platforms;android-35"; fi
+          node --check app/src/main/assets/app.js
+          node tests/core.test.js
+          node tests/reader.test.js
+          node tests/sites.test.js
+          gradle --no-daemon testDebugUnitTest assembleRelease
+      - name: Check existing release identity, sign and verify
+        env:
+          RELEASE_KEY_BASE64: ${{ secrets.MANGASHELF_KEYSTORE_BASE64 }}
+          RELEASE_PASSWORD: ${{ secrets.MANGASHELF_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -z "$RELEASE_KEY_BASE64" ] || [ -z "$RELEASE_PASSWORD" ]; then
+            echo "::error::MangaShelf signing secrets are missing"
+            exit 1
+          fi
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          printf '%s' "$RELEASE_KEY_BASE64" | base64 --decode > "$d/release.p12"
+          expected=b12455703f4cb6450cb96f6d3d3e682487236dcfc20472cc433ba6785c0b1269
+          actual=$(openssl pkcs12 -in "$d/release.p12" -clcerts -nokeys -passin env:RELEASE_PASSWORD | openssl x509 -outform DER | sha256sum | cut -d ' ' -f 1)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Signing certificate does not match the existing stable release; refusing to sign"
+            exit 1
+          fi
+          echo "Existing stable signing certificate verified: $actual"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$d/aligned.apk"
+          "$tools/apksigner" sign --ks "$d/release.p12" --ks-type PKCS12 --ks-pass env:RELEASE_PASSWORD --key-pass env:RELEASE_PASSWORD --out "$RUNNER_TEMP/MangaShelf-0.4.2.apk" "$d/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/MangaShelf-0.4.2.apk" | tee "$d/verify.txt"
+          grep -F "Signer #1 certificate SHA-256 digest: $expected" "$d/verify.txt"
+          "$tools/aapt" dump badging "$RUNNER_TEMP/MangaShelf-0.4.2.apk" | grep "^package:"
+          sha256sum "$RUNNER_TEMP/MangaShelf-0.4.2.apk"
+      - name: Prepare emulator smoke test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          cat > "$RUNNER_TEMP/manga-smoke.sh" <<'SMOKE'
+          set -euo pipefail
+          adb install -g "$RUNNER_TEMP/MangaShelf-0.4.2.apk"
+          adb logcat -c
+          adb shell am start -W -n com.isola.mangashelf.stable/com.isola.mangashelf.MainActivity
+          for i in $(seq 1 18); do
+            adb logcat -d -s MangaShelf:I AndroidRuntime:E > "$RUNNER_TEMP/manga-start.log"
+            if grep -q 'Dashboard ready: 홈' "$RUNNER_TEMP/manga-start.log"; then break; fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/manga-start.log"
+          adb shell pidof com.isola.mangashelf.stable
+          grep -q 'Dashboard ready: 홈' "$RUNNER_TEMP/manga-start.log"
+          if grep -qE 'Process: com.isola.mangashelf.stable|Dashboard JS' "$RUNNER_TEMP/manga-start.log"; then exit 1; fi
+          adb shell dumpsys package com.isola.mangashelf.stable | grep 'versionCode=7'
+          echo 'PASS: signed stable APK installed and rendered'
+          SMOKE
+          bash -n "$RUNNER_TEMP/manga-smoke.sh"
+      - name: Install signed release on Android 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/manga-smoke.sh"
+      - name: Encrypt APK for private delivery
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/transport.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEOzCCAqOgAwIBAgIUR5+M+NICSVIc7UyMq+7cb3FTmWgwDQYJKoZIhvcNAQEL
+          BQAwLTErMCkGA1UEAwwiTWFuZ2FTaGVsZiB0ZW1wb3JhcnkgQVBLIHRyYW5zcG9y
+          dDAeFw0yNzAxMDEwODU0MDNaFw0yNzAxMzEwODU0MDNaMC0xKzApBgNVBAMMIk1h
+          bmdhU2hlbGYgdGVtcG9yYXJ5IEFQSyB0cmFuc3BvcnQwggGiMA0GCSqGSIb3DQEB
+          AQUAA4IBjwAwggGKAoIBgQCxqfuO5ilp58w5kM3dYsaA4WRHCcvULKvNuM7YExH3
+          iY2n1qb8qxTO97fAOEFSzZWNcvg57gx67+olKPpZY4+eW6R/T9x2sUT/td8QZoka
+          mlwvLDDnFNUKHgiB2tWK28TQHkM4z5j9nneqMFCE7HPi633jb4N/JCnxlL5vd7fZ
+          eOINLfVUGsCTxMuhd2IxqUKyicNCf79KD5cVHQyR6nVaU9yNF4VRP4HrUlDTWK6w
+          u9g1ESwoHJnuVNSCS2lS3qcUdc/S8yuBFZW8DdtbViYK0y9xuY1pKQWIKZ6Hq6PC
+          CVDb9oMnS5ClwHIhu28IT4Wwl6Gjzoc5wFO6TSepyYpGl5J3t2KjYrA3LBsCcWQu
+          bWJQ/06zRVKiuzN38xmrJrPPU9FOfwRxOkeeuK6P0cvmXYgB+MLeuk946ikRuG/C
+          T42gH+lHDejwk5Hnr5kQWEYJjRMf+SiM8rLtGVr58TqsfZXwC6/xoo5Fos4nAnb6
+          eUbl7yUksR4zKc6A65y57DMCAwEAAaNTMFEwHQYDVR0OBBYEFCCddQwnnixH0dma
+          HstkPBzYji47MB8GA1UdIwQYMBaAFCCddQwnnixH0dmaHstkPBzYji47MA8GA1Ud
+          EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAIj8DwkVJLAoA0lJg0EfPZFo
+          Uklwf/GI0r8/VhHx7IUVdRMMV7tzhSD9SKZgoczan3MmgsFZuOWhm7jGusoLyECE
+          v8KXyPtEh1njQTZUuegmFfXtmu4KAoWD7B1bCeuMQ8Os3KEVDOXFS99g1nm/zdzr
+          ms9417UrBXxwtOTYnpiYQU5a/EzNnF111JzJiz/gkUisOdU3BABKqeBq0x+iqH3p
+          b77MC9/D+R2Iwxy0bL05w6spMu+LGwd4gsIbxZfvmzqEb/qxbixqsa/lRIq6GZtR
+          vHjOPKbwJDVyNRE6m3Xy70008GJs2Jaeq7cqWkoxZI0p9V1b6OkF67CRmCYNm7m5
+          z649BcOFcMtjG0UuouC/NO7QVtQVJsbronzVM+rHFtBRBSCRP1LhLP90yrQQP21p
+          CUPrGTLmPPpgbPt6dU2O5SMGaNLwnTv4MWVrRqK3j7H2LwinlOf+igBMmTreGs8p
+          2ggOz9PnCBtKqMzTxwX7FflzhFGVCfzr/pA36fUpjQ==
+          -----END CERTIFICATE-----
+          CERT
+          openssl cms -encrypt -binary -aes-256-cbc -in "$RUNNER_TEMP/MangaShelf-0.4.2.apk" -outform DER -out "$RUNNER_TEMP/MangaShelf-0.4.2.apk.cms" "$RUNNER_TEMP/transport.pem"
+          sha256sum "$RUNNER_TEMP/MangaShelf-0.4.2.apk.cms"
+          rm -f "$RUNNER_TEMP/MangaShelf-0.4.2.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MangaShelf-0.4.2-signed-encrypted
+          path: ${{ runner.temp }}/MangaShelf-0.4.2.apk.cms
+          retention-days: 1
+          if-no-files-found: error
