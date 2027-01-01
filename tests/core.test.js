@@ -18,3 +18,12 @@ const links=S.renderedLinks('https://comic-walker.com/detail/KC_01','https://com
 assert.equal(links.length,1);assert.equal(links[0].number,1);
 assert.equal(S.renderedLinks('https://example.com/work','https://example.com/other',[{url:'https://example.com/episode/1',title:'第1話'}]).length,0);
 console.log('PASS: rendered link filtering and split reading record');
+const state2=S.normalize({works:[
+{id:'same',title:'테스트 만화',url:'https://example.com/work',sources:['https://other.example/series'],read:0,latest:1,episodes:[{title:'第1話',url:'https://example.com/1',number:1,read:false},{title:'1화',url:'https://other.example/1',number:1,read:false},{title:'第2話(1)',url:'https://example.com/2a',number:2,read:false},{title:'第2話(2)',url:'https://example.com/2b',number:2,read:false}],favorite:true},
+{id:'other',title:'다른 작품',url:'https://example.org/book'}]});
+const w2=state2.works[0];assert.equal(S.unread(w2),3);S.mark(w2,w2.episodes[0]);assert.equal(S.unread(w2),2);assert.equal(w2.episodes[1].read,true);
+S.record(state2,w2,'第1話',w2.episodes[0].url);assert.equal(state2.history.length,1);assert.equal(S.normalize(state2).history[0].workId,'same');
+assert.equal(S.duplicate(state2.works,{id:'new',title:'테스트 만화',url:'https://other.example/series',sources:[]}).id,'same');
+const merged=S.mergeWorks(w2,{...state2.works[1],title:'테스트 만화'});assert.ok(merged.sources.includes('https://example.org/book'));assert.equal(S.sortedWorks(state2.works,'title')[0].id,'same');
+assert.equal(S.normalize({works:[],settings:{interval:0}}).settings.interval,30);
+console.log('PASS: multi-source logical deduplication, split chapters, history, favorites, merge and settings migration');
