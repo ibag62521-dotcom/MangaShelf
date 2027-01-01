@@ -18,7 +18,7 @@ start(){
   grep -q 'Dashboard ready: 홈' "diagnostics/$1.log"
   if grep -qE "Process: $PKG|Dashboard JS" "diagnostics/$1.log";then exit 1;fi
 }
-# Install version 5 under the stable ID using the same per-run TEST certificate as the upgrade.
+# Install version 6 under the stable ID using the same per-run TEST certificate as the upgrade.
 adb install -g /tmp/previous.apk
 start first
 adb shell am force-stop "$PKG"
@@ -28,8 +28,8 @@ adb shell "run-as $PKG sh -c 'cat > shared_prefs/data.xml'" < /tmp/data.xml
 adb install -r -g "$ART/debug/app-debug.apk"
 start upgrade
 adb shell run-as "$PKG" cat shared_prefs/data.xml | grep "Update check"
-adb shell dumpsys package "$PKG" | grep 'versionCode=6'
-echo 'PASS: updated 5 to 6 without removing saved title'
+adb shell dumpsys package "$PKG" | grep 'versionCode=7'
+echo 'PASS: updated 6 to 7 without removing saved title'
 adb uninstall "$PKG"
 adb install -g /tmp/release-ci.apk
 start clean

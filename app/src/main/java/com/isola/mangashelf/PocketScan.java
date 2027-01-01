@@ -35,11 +35,19 @@ final class PocketScan {
         });
         page.setAlpha(0);page.setFocusable(false);page.setImportantForAccessibility(WebView.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.addView(page,0,new FrameLayout.LayoutParams(-1,-1));
-        page.loadUrl("https://pocket.shonenmagazine.com/title/"+series);
+        page.loadUrl(series.matches("[0-9]+")?"https://pocket.shonenmagazine.com/title/"+series:
+            series.startsWith("ynjn.jp/")?"https://ynjn.jp/allEpisodeList/"+series.substring(8):url);
         handler.postDelayed(this::sample,1000);handler.postDelayed(this::finish,45000);
     }
     static String series(String url){
-        if(url==null||!url.matches("https://pocket[.]shonenmagazine[.]com/title/[0-9]+(?:/episode/[0-9]+)?/?(?:[?#].*)?"))return null;
+        if(url==null)return null;
+        if(url.matches("https://comic-walker[.]com/detail/[A-Za-z0-9_-]+(?:/episodes/[A-Za-z0-9_-]+)?/?(?:[?#].*)?"))
+            return "comic-walker.com/"+Uri.parse(url).getPathSegments().get(1);
+        if(url.matches("https://ynjn[.]jp/(?:title|viewer|allEpisodeList)/[0-9]+(?:/[0-9]+)?/?(?:[?#].*)?"))
+            return "ynjn.jp/"+Uri.parse(url).getPathSegments().get(1);
+        if(url.matches("https://(?:shonenjumpplus[.]com|tonarinoyj[.]jp)/episode/[0-9]+/?(?:[?#].*)?"))
+            return Uri.parse(url).getHost();
+        if(!url.matches("https://pocket[.]shonenmagazine[.]com/title/[0-9]+(?:/episode/[0-9]+)?/?(?:[?#].*)?"))return null;
         return Uri.parse(url).getPathSegments().get(1);
     }
     private void sample(){
@@ -55,7 +63,7 @@ final class PocketScan {
                 int old=links.size();JSONArray list=result.getJSONArray("links");
                 for(int i=0;i<list.length();i++){
                     JSONObject e=list.getJSONObject(i);String href=e.getString("url");
-                    if(series.equals(series(href))&&href.contains("/episode/"))links.put(href,e);
+                    if(series.equals(series(href))&&(!series.matches("[0-9]+")||href.contains("/episode/")))links.put(href,e);
                 }
                 stable=old==links.size()&&!result.optBoolean("expanded")?stable+1:0;
                 if(expected>0&&links.size()>=expected||stable>=8&&links.size()>1||stable>=16){finish();return;}

@@ -36,11 +36,11 @@
   return result;
  }
  if(host==='ynjn.jp'){
-  const strip=document.querySelector('.viewer-comic-slider')?.closest('.swiper')||document.querySelector('.swiper:has(.swiper-slide-active)');
+  const strip=document.querySelector('.viewer-comic-slider')?.closest('.swiper')||document.querySelector('.swiper:has(.viewer-comic-slider)');
   const slides=[...(strip?.querySelectorAll('.swiper-slide:not(.swiper-slide-duplicate)')||[])];
   result.title=document.title;
   result.done=/^\/(?:viewer|title)\//.test(location.pathname)&&slides.length>1&&
-   slides.at(-1).classList.contains('swiper-slide-active')&&inFrame(slides.at(-1));
+   slides[0].classList.contains('swiper-slide-active')&&inFrame(slides[0]);
   return result;
  }
  // Pocket renders the exit screen and recommendations before the user gets there.

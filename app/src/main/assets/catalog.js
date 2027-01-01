@@ -37,6 +37,8 @@
   }
   if(expected>rows.length)rows.at(-1)?.scrollIntoView({block:'end'});
  }else if(host==='shonenjumpplus.com'||host==='tonarinoyj.jp'){
+  const current=label(document.querySelector('.episode-header-title'));
+  if(current&&/^\/episode\/\d+\/?$/.test(location.pathname))add(location.origin+location.pathname,current,Date.parse(label(document.querySelector('.episode-header-date')))||0);
   const list=document.querySelector('.js-readable-products-pagination');
   if(list){
    list.scrollIntoView({block:'center'});
@@ -44,6 +46,7 @@
    expected=Math.max(0,...tabs.map(t=>parseInt(label(t),10)));
    for(const a of all(list,'a[href*="/episode/"]')){
     if(!/^\/episode\/\d+\/?$/.test(a.pathname))continue;
+    if(a.pathname===location.pathname&&current)continue;
     const lines=label(a).split(/\n+/).map(x=>x.trim()).filter(Boolean);
     const date=lines.find(t=>/^\d{4}[/.-]\d{1,2}[/.-]\d{1,2}/.test(t));
     const title=lines.find(t=>t!==date&&!/^(無料|NEW|初回無料|レンタル|\d+pt)/i.test(t));

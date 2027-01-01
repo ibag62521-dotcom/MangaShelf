@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     }
     private String exportJson, trackingId, trackingUrl, pendingShare;
     private PocketScan scan;
-    private String progressScript, pocketScript;
+    private String progressScript, pocketScript, catalogScript;
     private Button readButton;
     private boolean checking;
     private boolean sawScroll, marked;
@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
         backups=new BackupStore(this);
         try{
             progressScript=readLimited(getAssets().open("progress.js"),64000);
+            catalogScript=readLimited(getAssets().open("catalog.js"),64000);
             pocketScript=readLimited(getAssets().open("pocket.js"),64000);
         }catch(IOException e){throw new IllegalStateException(e);}
         synchronized(DATA_LOCK){foreground=true;}
@@ -118,8 +119,8 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(isDestroyed())return;
                 if(scan!=null)scan.cancel();
-                try{scan=new PocketScan(root,url,pocketScript,value->callback("scanResult",token,value));}
-                catch(Exception e){callback("scanResult",token,"{\"error\":\"마가포케 주소 확인 필요\"}");}
+                try{scan=new PocketScan(root,url,url.startsWith("https://pocket.shonenmagazine.com/")?pocketScript:catalogScript,value->callback("scanResult",token,value));}
+                catch(Exception e){callback("scanResult",token,"{\"error\":\"연재처 주소 확인 필요\"}");}
             });
         }
         @JavascriptInterface public void scanWorkAsync(String token,String raw){try{scanExecutor.execute(()->{String result;try{result=FeedJob.scanAll(new JSONObject(raw)).toString();}catch(Exception e){JSONObject error=new JSONObject();try{error.put("error",e.getMessage()==null?"확인 실패":e.getMessage());}catch(Exception ignored){}result=error.toString();}final String json=result;runOnUiThread(()->{if(!isDestroyed()&&dashboard!=null)dashboard.evaluateJavascript("window.scanResult("+JSONObject.quote(token)+","+JSONObject.quote(json)+")",null);});});}catch(RejectedExecutionException ignored){}}
@@ -145,7 +146,11 @@ public class MainActivity extends Activity {
         });
         reader.setWebViewClient(new WebViewClient(){
             @Override public void onPageFinished(WebView v,String page){
-                if(reader==v)showState(v,page);
+                if(reader==v){
+                    showState(v,page);
+                    if(page.startsWith("https://ynjn.jp/allEpisodeList/")&&page.contains("#shelf-"))
+                        v.evaluateJavascript("(function(){let loops=0;const key=location.hash.match(/^#shelf-([0-9]+)-(.+)$/);if(!key)return;const t=setInterval(()=>{if(++loops>18||location.hash!==key[0]){clearInterval(t);return}const node=[...document.querySelectorAll('.title__listItemText')].filter(e=>e.innerText.trim()===decodeURIComponent(key[2]))[Number(key[1])-1];if(node){clearInterval(t);node.scrollIntoView({block:'center'});node.closest('li').style.outline='2px solid #448aff'}},400)})()",null);
+                }
                 if(reader==v&&page.equals(restoreUrl)&&restoring)restoreOffset(v);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !"https".equals(r.getUrl().getScheme());}});
@@ -171,7 +176,7 @@ public class MainActivity extends Activity {
     }
     private void showState(WebView view,String url){
         if(view==null||!safe(url))return;
-        dashboard.evaluateJavascript("window.readerState("+JSONObject.quote(trackingId)+","+JSONObject.quote(url)+")",raw->{
+        dashboard.evaluateJavascript("window.readerState("+JSONObject.quote(trackingId)+","+JSONObject.quote(url)+","+JSONObject.quote(view.getTitle()==null?"":view.getTitle())+")",raw->{
             if(reader!=view||!url.equals(view.getUrl()))return;
             marked="true".equals(raw);readButton.setText(marked?"읽음 ✓":"읽음");
         });
@@ -194,7 +199,7 @@ public class MainActivity extends Activity {
                     if(view!=reader)return;
                     checking=false;
                     if(url.equals(view.getUrl())&&"true".equals(ok)){
-                        marked=true;readButton.setText("읽음 ✓");
+                        marked=true;readButton.setText("자동 읽음 ✓");
                     }else if(url.equals(view.getUrl()))sawScroll=false;
                 });
             }catch(JSONException ignored){}

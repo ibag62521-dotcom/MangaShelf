@@ -32,12 +32,14 @@ def check(d,url):
         stable=stable+1 if len(seen)==before and not res['expanded'] else 0
         if expected and len(seen)>=expected or stable>=8 and len(seen)>1 or stable>=16:break
     print('LIST',url,len(seen),expected,'samples', [e['title'][:24] for e in list(seen.values())[:2]],flush=True)
+    subprocess.run(['node','tests/sites.test.js','live'],input=json.dumps(dict(base=url,current=d.current_url,links=list(seen.values()))),text=True,check=True)
     if y:d.execute_script("document.querySelector('.title__listItemLink')?.click()")
     else:d.execute_script('window.scrollTo(0,0)')
     time.sleep(2)
     def done():return d.execute_script('return ('+progress+')().done')
     start=d.current_url
-    assert not done()
+    if y:print('YNJN',start,d.title[:45],d.execute_script("""return [...document.querySelectorAll('.swiper')].map(s=>[s.className,s.querySelectorAll('.swiper-slide').length,[...s.querySelectorAll('.swiper-slide')].findIndex(a=>a.classList.contains('swiper-slide-active')),s.querySelector('.viewer-comic-slider')!=null,s.parentElement.className,s.innerText.slice(0,60)])"""),flush=True)
+    assert not done(), 'opening marked read'
     def pos():
         return d.execute_script("""return [document.querySelector('.splide__slide.is-active,.swiper-slide-active')?.id,
         [...document.querySelectorAll('.js-page-area,.splide__slide,.swiper-slide')].map((e,i)=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.left<innerWidth&&r.width>0?i:null}).filter(i=>i!==null).slice(-5),
@@ -51,11 +53,11 @@ def check(d,url):
         time.sleep(.39)
         if step==4 and initial==pos():break
     print('END',start,done(),start==d.current_url,initial,pos(),step,flush=True)
-    assert len(seen)>1 and len(seen)>=expected
+    assert len(seen)>1 and len(seen)>=expected, 'incomplete list'
 failed=[]
 with webdriver.Chrome(options=options) as d:
     d.set_page_load_timeout(32)
-    for url in cases:
+    for url in [cases[1],cases[3],cases[0],cases[2]]:
         try:check(d,url)
         except Exception as e:
             print('CHECK FAILED',url,str(e)[:280],flush=True)

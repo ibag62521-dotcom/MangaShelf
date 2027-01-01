@@ -85,7 +85,8 @@ public class FeedJob extends JobService {
     }
     static String urlKey(String url){
         String base=url.split("#",2)[0];
-        if(base.startsWith("https://pocket.shonenmagazine.com/title/"))return base.split("[?]",2)[0].replaceFirst("/$","");
+        if(url.matches("https://ynjn[.]jp/allEpisodeList/[0-9]+#shelf-.*"))return url;
+        if(base.startsWith("https://pocket.shonenmagazine.com/title/")||base.matches("https://(?:(?:tonarinoyj[.]jp|shonenjumpplus[.]com)/episode/[0-9]+|comic-walker[.]com/detail/[A-Za-z0-9_-]+/episodes/[A-Za-z0-9_-]+|ynjn[.]jp/viewer/[0-9]+/[0-9]+)/?(?:[?].*)?"))return base.split("[?]",2)[0].replaceFirst("/$","");
         String[] pair=base.split("[?]",2);List<String> args=new ArrayList<>();
         if(pair.length>1)for(String q:pair[1].split("&"))if(!q.matches("(?i)(?:utm_[^=]*|fbclid|gclid|twclid|igshid)(?:=.*)?"))args.add(q);
         Collections.sort(args);return pair[0].replaceFirst("/$","")+(args.isEmpty()?"":"?"+String.join("&",args));
@@ -94,6 +95,8 @@ public class FeedJob extends JobService {
         int n=e.optInt("number");String t=java.text.Normalizer.normalize(e.optString("title").replaceAll("([①-⑳])","($1)"),java.text.Normalizer.Form.NFKC);
         if(n<=0)n=SiteScanner.chapter(t);
         if(n<=0||t.matches("(?is).*(?:番外編|特別編|외전|특별편|bonus|おまけ).*"))return "url:"+urlKey(e.optString("url"));
+        Matcher sub=SiteScanner.SUB.matcher(t);
+        if(sub.find())return "n:"+SiteScanner.chapter(t)+(sub.group(2).equals(".")?":decimal:":":")+sub.group(3);
         String tail=t.replaceFirst("(?is)^.*?(?:第\\s*\\d+\\s*話|\\d+\\s*(?:화|회|話)|(?:episode|chapter|ep\\.?|#)\\s*\\d+)","");
         Matcher part=Pattern.compile("(?:[(【\\[「\\s]|^)(前編|後編|前篇|後篇|中編|상편|중편|하편|전편|후편|[前後上中下])(?=[)】\\]」\\s]|$)").matcher(tail);
         String x="";

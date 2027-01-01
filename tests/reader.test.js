@@ -60,6 +60,7 @@ assert(!ctx.window.readerState('w',ep(4)));
 ctx.Native.save=()=>true;
 assert(ctx.window.autoRead('w',ep(4)+'?from=web','第4話'));
 assert(ctx.window.readerState('w',ep(4)));
+assert(S.normalize(ctx.state).works[0].episodes[0].automatic);
 assert(ctx.window.autoRead('w',ep(4),'第4話'));
 assert.equal(ctx.state.history.length,1);
 assert(ctx.window.autoRead('w',ep(5),'第5話'));

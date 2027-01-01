@@ -54,11 +54,12 @@ jobs:
           node --check app/src/main/assets/app.js
           node tests/core.test.js
           node tests/reader.test.js
+          node tests/sites.test.js
       - name: Build unsigned release and test upgrade pair
         run: |
           set -eu
           cp app/build.gradle /tmp/production.gradle
-          sed -i 's/versionCode 6/versionCode 5/' app/build.gradle
+          sed -i 's/versionCode 7/versionCode 6/' app/build.gradle
           gradle --no-daemon assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk /tmp/previous.apk
           cp /tmp/production.gradle app/build.gradle
@@ -75,7 +76,7 @@ jobs:
           sha256sum app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MangaShelf-0.4.1-unsigned
+          name: MangaShelf-0.4.2-unsigned
           path: /tmp/build.cms
           retention-days: 1
       - name: Enable KVM
@@ -95,6 +96,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: startup-diagnostics-0.4.1
+          name: startup-diagnostics-0.4.2
           path: diagnostics/
           if-no-files-found: ignore
