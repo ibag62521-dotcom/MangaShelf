@@ -13,36 +13,26 @@
    if(!found.has(url)||/第.+話/.test(title)&&!(/第.+話/.test(found.get(url))))found.set(url,title);
   }catch{}
  };
- const heading=document.querySelector('h2')?.textContent;
+ const heading=document.querySelector('.p-episode__header h2, .p-episode__ttl')?.textContent;
  add(location.href,heading||document.title.split('|').pop()?.split(' / ')[0]);
- const anchors=[];
+ 
  for(const link of document.querySelectorAll('a[href],[data-episode-id],[data-episode-url]')){
   const url=link.href||link.dataset.episodeUrl||(link.dataset.episodeId&&'/title/'+series+'/episode/'+link.dataset.episodeId);
   if(!url)continue;
-  const before=found.size;
-  add(url,link.innerText||link.textContent||link.getAttribute('aria-label')||link.title||link.querySelector('img[alt]')?.alt);
-  if(found.size>before)anchors.push(link);
+  if(link.matches?.('a.c-episode-item')&&link.href===location.href)found.delete(location.origin+location.pathname);
+  
+  add(url,link.querySelector?.('.c-episode-item__ttl')?.textContent||link.innerText||link.textContent||link.getAttribute('aria-label')||link.title||link.querySelector('img[alt]')?.alt);
+
  }
  const text=document.body?.innerText||'';
  const expected=Number((text.normalize('NFKC').match(/全\s*([\d,]+)\s*話/)?.[1]||'0').replace(/,/g,''));
- const controls=[...document.querySelectorAll('.p-episode__more button.p-episode__more-btn,button.p-episode__more-btn')].filter(el=>
-   el.childElementCount<3&&/^(もっと見る|もっと読む|さらに表示|続きを表示|全話表示|すべての話を見る)$/.test(el.textContent.trim())&&el.getClientRects().length);
  let expanded=false;
- for(const control of controls){
-  const button=control.closest('button,[role=button],a')||control;
-  if(button.disabled||button.closest('form')||button.hasAttribute('href')&&!/^#?$/.test(button.getAttribute('href')))continue;
-  if(button.matches?.('button.p-episode__more-btn')){
-   if(!button.dataset.shelfClicked){button.dataset.shelfClicked='1';button.click();expanded=true}
-   continue;
-  }
-  let parent=control.parentElement;
-  for(let i=0;parent&&i<5&&parent!==document.body;i++,parent=parent.parentElement){
-   const list=parent.innerText||'';
-   if(list.length>1000000||!(/全\s*[\d,]+\s*話/.test(list)||anchors.filter(a=>parent.contains(a)).length>=2||(list.match(/第\s*\d+\s*話/g)||[]).length>=2))continue;
-   if(!button.dataset.shelfClicked){button.dataset.shelfClicked='1';button.click();expanded=true}
-   break;
-  }
-  if(expanded)break;
+ // The page reuses this button. Wait for an increased count before each click.
+ const button=document.querySelector('.p-episode__more button.p-episode__more-btn');
+ if(button&&button.getClientRects().length&&!button.disabled&&button.textContent.trim()==='もっと見る'&&
+    (!expected||found.size<expected)&&button.dataset.shelfCount!==String(found.size)){
+  button.dataset.shelfCount=String(found.size);
+  button.click();expanded=true;
  }
  return {expected,expanded,links:[...found].map(([url,title])=>({url,title}))};
 })

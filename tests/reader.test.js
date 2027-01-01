@@ -47,7 +47,7 @@ assert(progress({slides:[shown,{...shown,classList:{contains:()=>true}}]}));
 console.log('PASS reader progress, last page, nested scroll, horizontal, locked and false positives');
 const location=new URL(ep(1));let expanded=false;
 const more={textContent:'もっと見る',getClientRects:()=>[1],childElementCount:0,dataset:{},closest:()=>null,hasAttribute:()=>false,parentElement:{innerText:'全785話'},click:()=>{expanded=true}};
-const document={title:'test',body:{innerText:'全785話'},querySelector:()=>({textContent:'第1話'}),querySelectorAll:q=>q.startsWith('a[')?(expanded?links:links.slice(0,5)).map(e=>({href:e.url,innerText:e.title})):[more]};
+const document={title:'test',body:{innerText:'全785話'},querySelector:q=>q.includes('more-btn')?more:({textContent:'第1話'}),querySelectorAll:q=>q.startsWith('a[')?(expanded?links:links.slice(0,5)).map(e=>({href:e.url,innerText:e.title})):[more]};
 const scan=()=>vm.runInNewContext(source('pocket')+'("00617")',{location,document,URL});
 assert.equal(scan().links.length,5);assert(expanded);assert.equal(scan().links.length,785);
 console.log('PASS simulated Magapoke detail, more button and expanded list');

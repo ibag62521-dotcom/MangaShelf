@@ -26,6 +26,8 @@ with webdriver.Chrome(options=options) as driver:
       const rows=[...document.querySelectorAll("li,button,a")].filter(n=>n.innerText?.length<150&&/第[0-9]+話/.test(n.innerText));
       const example=rows[1]||rows[0];
       return {location:location.pathname, row:shape(example), labels:rows.length,
+        reader:[...document.querySelectorAll('.c-viewer__pages-wrap > *, .c-viewer input, .c-viewer canvas, .c-viewer iframe, .c-viewer__footer *')].slice(0,20).map(shape),
+        track:[...document.querySelectorAll('.c-viewer *')].filter(e=>/^[0-9]+( *\/ *[0-9]+)?$/.test(e.innerText?.trim())).slice(0,10).map(shape),
         children:example&&[...example.querySelectorAll("*")].slice(0,14).map(shape),
         viewer:[...new Set([...document.querySelectorAll('[class*="viewer"],[class*="pager"],[class*="slider"],[class*="progress"],[class*="swiper"],[class*="pagination"]')].map(e=>e.className))].slice(0,30),
         end:[...document.querySelectorAll('.p-episode__more-btn')].map(e=>[e.parentElement.className,e.dataset.shelfClicked,!!e.offsetWidth]),

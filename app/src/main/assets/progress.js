@@ -3,9 +3,9 @@
  const result={url:location.href,title,done:false};
  const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth};
  const pocket=location.hostname==='pocket.shonenmagazine.com';
- const root=document.querySelector('[data-reader], [class*="viewer" i], [id*="viewer" i], [class*="reader" i], [id*="reader" i]');
+ const root=document.querySelector('.c-viewer')||document.querySelector('[data-reader], [class*="viewer" i], [id*="viewer" i], [class*="reader" i], [id*="reader" i]');
  const area=root||document;
- const locked=pocket&&/ログインして読む|ポイントで読む|購入して読む|この話を購入/.test((root||document.body)?.innerText||'');
+ const locked=pocket&&/ログインして読む|ポイントで読む|購入して読む|この話を購入/.test((root||document.querySelector('.p-episode__header')||document.body)?.innerText||'');
  if(locked)return result;
  // Page-based readers: an explicit last page outranks page/site scrolling.
  for(const el of area.querySelectorAll('[aria-valuenow][aria-valuemax],input[type=range],.swiper-pagination,[class*="pagination" i],[class*="page-count" i],[class*="pageNumber" i],[class*="counter" i]')){
