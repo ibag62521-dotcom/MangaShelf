@@ -36,11 +36,20 @@
   return result;
  }
  if(host==='ynjn.jp'){
-  const strip=document.querySelector('.viewer-comic-slider')?.closest('.swiper')||document.querySelector('.swiper:has(.viewer-comic-slider)');
+  if(!/^\/(?:viewer|title)\//.test(location.pathname))return result;
+  const bar=document.querySelector('.viewer-comic-slider');
+  const strip=bar?.closest('.swiper')||bar?.parentElement?.closest('div')?.parentElement?.querySelector('.swiper')||
+    (bar&&document.querySelector('.swiper:has(.swiper-slide-active)'));
   const slides=[...(strip?.querySelectorAll('.swiper-slide:not(.swiper-slide-duplicate)')||[])];
   result.title=document.title;
-  result.done=/^\/(?:viewer|title)\//.test(location.pathname)&&slides.length>1&&
-   slides[0].classList.contains('swiper-slide-active')&&inFrame(slides[0]);
+  // This RTL reader starts at the highest index. Its first DOM slide may
+  // advertise the next episode or require sign-in, and is never a comic page.
+  const blocked=el=>/アカウント登録|ログインして|購入して|購入が必要|ポイントで読む|この話を読むには/.test(el.innerText||'');
+  if(slides.length<2||!inFrame(strip))return result;
+  const last=blocked(slides[0])?1:0;
+  const page=slides[last];
+  if(slides.length<=last+1||blocked(page)||slides.some(s=>inFrame(s)&&blocked(s)))return result;
+  result.done=page.classList.contains('swiper-slide-active')&&inFrame(page)&&!inFrame(slides.at(-1));
   return result;
  }
  // Pocket renders the exit screen and recommendations before the user gets there.

@@ -55,5 +55,6 @@ with webdriver.Chrome(options=options) as driver:
         if not moved:break
         time.sleep(.45)
     print('Viewer end detected',done(),'same episode',driver.current_url==initial,flush=True)
+    assert done() and driver.current_url==initial, 'last page not confirmed'
     if not expected or len(urls)<expected:
         raise AssertionError('Full public episode list not confirmed')

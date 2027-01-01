@@ -57,7 +57,7 @@
    if(more){if(!more.disabled)more.click();expanded=true}
    else if(links.length&&tabs.length>1){
     const state=window.__shelfTabs||(window.__shelfTabs={seen:[],last:'',count:0});
-    const signature=links[0].url+':'+links.length;
+    const signature=links.at(-1).url+':'+links.length;
     if(signature!==state.last){state.last=signature;state.count=0}
     else if(++state.count>=1){
      if(active>=0&&!state.seen.includes(active))state.seen.push(active);

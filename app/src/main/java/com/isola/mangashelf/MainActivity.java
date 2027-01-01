@@ -136,7 +136,12 @@ public class MainActivity extends Activity {
     private void showReader(String url,String id,String episode){
         if(!safe(url)){Toast.makeText(this,"HTTPS 사이트만 열 수 있습니다.",Toast.LENGTH_SHORT).show();return;}
         closeReader();lastSent=-1;activeUrl=url;trackingId=id;trackingUrl=episode;checking=false;marked=false;sawScroll=false;int current=++generation;
-        reader=new WebView(this);reader.getSettings().setJavaScriptEnabled(true);reader.getSettings().setDomStorageEnabled(true);reader.getSettings().setAllowFileAccess(false);reader.getSettings().setAllowContentAccess(false);reader.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);reader.setWebChromeClient(new WebChromeClient());
+        reader=new WebView(this);reader.getSettings().setJavaScriptEnabled(true);reader.getSettings().setDomStorageEnabled(true);reader.getSettings().setAllowFileAccess(false);reader.getSettings().setAllowContentAccess(false);reader.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);reader.setWebChromeClient(new WebChromeClient(){
+            @Override public void onReceivedTitle(WebView v,String title){
+                String currentUrl=v.getUrl();
+                if(reader==v&&currentUrl!=null&&currentUrl.startsWith("https://ynjn.jp/")&&!marked)showState(v,currentUrl);
+            }
+        });
         reader.setOnTouchListener((view,event)->{
             if(event.getActionMasked()==MotionEvent.ACTION_UP){
                 sawScroll=true;
@@ -158,7 +163,7 @@ public class MainActivity extends Activity {
         LinearLayout toolbar=new LinearLayout(this);toolbar.setOrientation(LinearLayout.HORIZONTAL);
         Button back=new Button(this);back.setText("닫기");back.setOnClickListener(v->closeReader());toolbar.addView(back);
         Button collect=new Button(this);collect.setText("회차 가져오기");collect.setOnClickListener(v->captureLinks());toolbar.addView(collect,new LinearLayout.LayoutParams(0,-2,1));
-        Button read=new Button(this);readButton=read;read.setText("읽음");read.setOnClickListener(v->{String currentUrl=reader.getUrl();if(currentUrl!=null)dashboard.evaluateJavascript("window.manualReadUrl("+JSONObject.quote(trackingId)+","+JSONObject.quote(currentUrl)+")",ignored->{if(current==generation)showState(reader,currentUrl);});});toolbar.addView(read);
+        Button read=new Button(this);readButton=read;read.setText("읽음");read.setOnClickListener(v->{String currentUrl=reader.getUrl();if(currentUrl!=null)dashboard.evaluateJavascript("window.manualReadUrl("+JSONObject.quote(trackingId)+","+JSONObject.quote(currentUrl)+","+JSONObject.quote(reader.getTitle()==null?"":reader.getTitle())+")",ignored->{if(current==generation)showState(reader,currentUrl);});});toolbar.addView(read);
         readerLayout.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));readerLayout.addView(reader,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(readerLayout,new FrameLayout.LayoutParams(-1,-1));dashboard.setVisibility(View.GONE);reader.loadUrl(url);
         handler.postDelayed(new Runnable(){public void run(){

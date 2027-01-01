@@ -59,3 +59,44 @@ for(const host of ['shonenjumpplus.com','tonarinoyj.jp','ynjn.jp','comic-walker.
 }
 assert.equal(S.parseFeed('<feed><entry><title>【第１２話】test</title><link href="/episode/1"/></entry></feed>',cw)[0].number,12);
 console.log('PASS book scope, bookmarks, cross-title, false page-bottom completion and Atom NFKC');
+
+async function lifecycle(){
+ const ui=fs.readFileSync('app/src/main/assets/app.js','utf8');
+ const cases=[
+  ['https://shonenjumpplus.com/episode/11','https://shonenjumpplus.com/episode/'],
+  ['https://tonarinoyj.jp/episode/11','https://tonarinoyj.jp/episode/'],
+  [cw,cw+'/episodes/'],[y+'title/154',y+'viewer/154/'],
+  ['https://pocket.shonenmagazine.com/title/001','https://pocket.shonenmagazine.com/title/001/episode/']
+ ];
+ for(const [url,prefix] of cases){
+  const w=work(url);w.sourceMode='manual';
+  const state=S.fresh();state.works=[w];
+  const links=[entry(prefix+11,'第1話'),entry(prefix+12,'第2話')];
+  let alerts=0,saves=0,scans=0,opening;
+  const ctx={S,URL,JSON,Date,Map,Set,scanSeq:0,state,window:{},android:true,busy:false,workById:()=>w,
+    toast(){},render(){},$:()=>({}),setTimeout,clearTimeout,
+    storage:{async save(){saves++}},Native:{notifyNew:n=>alerts+=n,openReader(...args){opening=args},save:()=>true,
+     scanPocket(token,base){scans++;ctx.window.scanResult(token,JSON.stringify({current:base,links,expected:links.length}))}
+    }};
+  const code=(a,b)=>ui.slice(ui.indexOf(a),ui.indexOf(b,ui.indexOf(a)));
+  vm.runInNewContext(code('window.positionChanged=',"$('editor').addEventListener")+
+   code('window.readerState=',"$('import').onchange")+ui.split('\n').find(l=>l.startsWith('async function openEpisode')),ctx);
+  await ctx.refresh(false,w.id);
+  assert.equal(scans,1);assert.equal(S.unread(w),2);assert.equal(alerts,0);
+  await ctx.window.positionChanged(w.id,prefix+11,560);
+  await ctx.openEpisode(w,S.nextEpisode(w));assert.equal(opening[3],560);
+  assert(ctx.window.autoRead(w.id,prefix+11+'?from=list','第1話'));
+  assert(ctx.window.readerState(w.id,prefix+11));assert(w.episodes.some(e=>e.automatic));
+  assert.equal(state.history.length,1);assert.equal(S.unread(w),1);
+  await ctx.refresh();assert.equal(scans,1);
+  w.sourceMode='auto';
+  links.push(entry(prefix+13,'第3話'));
+  await ctx.refresh();assert.equal(alerts,1);
+  await ctx.refresh();assert.equal(alerts,1);assert.equal(S.unread(w),2);
+  assert.equal(S.nextEpisode(w).number,2);assert(saves);
+  w.notifications=false;links.push(entry(prefix+14,'第4話'));await ctx.refresh();assert.equal(alerts,1);
+  w.status='paused';await ctx.refresh();assert.equal(scans,4);
+ }
+ console.log('PASS 5 sites: manual add, resume, auto-read badge, history, paused/manual skips and notification counts');
+}
+lifecycle().catch(e=>{console.error(e);process.exitCode=1});

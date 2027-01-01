@@ -36,8 +36,9 @@ final class PocketScan {
         page.setAlpha(0);page.setFocusable(false);page.setImportantForAccessibility(WebView.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.addView(page,0,new FrameLayout.LayoutParams(-1,-1));
         page.loadUrl(series.matches("[0-9]+")?"https://pocket.shonenmagazine.com/title/"+series:
-            series.startsWith("ynjn.jp/")?"https://ynjn.jp/allEpisodeList/"+series.substring(8):url);
-        handler.postDelayed(this::sample,1000);handler.postDelayed(this::finish,45000);
+            series.startsWith("ynjn.jp/")?"https://ynjn.jp/allEpisodeList/"+series.substring("ynjn.jp/".length()):url);
+        handler.postDelayed(this::sample,1000);
+        handler.postDelayed(this::finish,series.equals("shonenjumpplus.com")||series.equals("tonarinoyj.jp")?100000:45000);
     }
     static String series(String url){
         if(url==null)return null;
